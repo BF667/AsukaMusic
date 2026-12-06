@@ -12,6 +12,7 @@ import com.metrolist.android.data.NavBarStyle
 import com.metrolist.android.data.ThemeMode
 import com.metrolist.android.data.UserPreferences
 import com.metrolist.android.data.YouTubeAuthState
+import com.metrolist.android.model.CollectionSection
 import com.metrolist.android.model.HomeFeed
 import com.metrolist.android.model.MusicCollection
 import com.metrolist.android.model.SearchResults
@@ -43,7 +44,13 @@ data class CollectionDetailState(
     val collection: MusicCollection? = null,
     val isLoading: Boolean = false,
     val title: String = "",
+    val subtitle: String = "",
+    val description: String = "",
+    val thumbnailUrl: String? = null,
+    val artistName: String? = null,
+    val artistBrowseId: String? = null,
     val songs: List<Song> = emptyList(),
+    val sections: List<CollectionSection> = emptyList(),
     val error: String? = null,
 )
 
@@ -70,6 +77,8 @@ class AsukaViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _searchState = MutableStateFlow(SearchUiState())
     val searchState: StateFlow<SearchUiState> = _searchState.asStateFlow()
+
+    private val collectionBackstack = mutableListOf<CollectionDetailState>()
 
     private val _collectionState = MutableStateFlow(CollectionDetailState())
     val collectionState: StateFlow<CollectionDetailState> = _collectionState.asStateFlow()
@@ -150,32 +159,55 @@ class AsukaViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openCollection(collection: MusicCollection) {
+        val current = _collectionState.value
+        if (current.collection != null &&
+            (current.collection.browseId != collection.browseId || current.collection.params != collection.params)
+        ) {
+            collectionBackstack += current
+        }
         _collectionState.value = CollectionDetailState(
             collection = collection,
             isLoading = true,
             title = collection.title,
+            subtitle = collection.subtitle,
+            thumbnailUrl = collection.thumbnailUrl,
         )
         viewModelScope.launch {
-            ytClient.fetchCollectionSongs(collection.browseId)
-                .onSuccess { (title, songs) ->
+            ytClient.fetchCollectionDetail(collection.browseId, collection.params)
+                .onSuccess { detail ->
                     _collectionState.update {
                         it.copy(
                             isLoading = false,
-                            title = title.ifBlank { collection.title },
-                            songs = songs,
+                            title = detail.title.ifBlank { collection.title },
+                            subtitle = detail.subtitle.ifBlank { collection.subtitle },
+                            description = detail.description,
+                            thumbnailUrl = detail.thumbnailUrl ?: collection.thumbnailUrl,
+                            artistName = detail.artistName,
+                            artistBrowseId = detail.artistBrowseId,
+                            songs = detail.songs,
+                            sections = detail.sections,
                             error = null,
                         )
                     }
                 }
                 .onFailure { err ->
                     _collectionState.update {
-                        it.copy(isLoading = false, error = err.localizedMessage ?: "Failed to load tracks")
+                        it.copy(isLoading = false, error = err.localizedMessage ?: "Failed to load details")
                     }
                 }
         }
     }
 
     fun closeCollection() {
+        if (collectionBackstack.isNotEmpty()) {
+            _collectionState.value = collectionBackstack.removeAt(collectionBackstack.lastIndex)
+        } else {
+            _collectionState.value = CollectionDetailState()
+        }
+    }
+
+    fun clearCollectionStack() {
+        collectionBackstack.clear()
         _collectionState.value = CollectionDetailState()
     }
 
@@ -202,6 +234,7 @@ class AsukaViewModel(application: Application) : AndroidViewModel(application) {
         visitorData: String,
         dataSyncId: String,
         authUser: String,
+        accountLabel: String = "",
     ) {
         viewModelScope.launch {
             authStore.saveSession(
@@ -209,6 +242,7 @@ class AsukaViewModel(application: Application) : AndroidViewModel(application) {
                 visitorData = visitorData,
                 dataSyncId = dataSyncId,
                 authUser = authUser,
+                accountLabel = accountLabel,
             )
             loadHome()
             if (playbackState.value.currentSong != null &&

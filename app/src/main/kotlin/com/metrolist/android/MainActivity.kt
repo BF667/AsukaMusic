@@ -144,7 +144,7 @@ class MainActivity : ComponentActivity() {
                                     selectedTab = selectedTab,
                                     navBarStyle = preferences.navBarStyle,
                                     onSelectTab = { tab ->
-                                        if (collectionState.collection != null) vm.closeCollection()
+                                        if (collectionState.collection != null) vm.clearCollectionStack()
                                         selectedTab = tab
                                     },
                                 )
@@ -168,6 +168,7 @@ class MainActivity : ComponentActivity() {
                                     onRetry = { collectionState.collection?.let(vm::openCollection) },
                                     onPlaySong = vm::playSong,
                                     onSongMore = { menuSong = it },
+                                    onOpenCollection = vm::openCollection,
                                     onSaveAsPlaylist = vm::saveCollectionAsPlaylist,
                                 )
                             } else {
@@ -234,6 +235,7 @@ class MainActivity : ComponentActivity() {
                                             onClearHistory = vm::clearHistory,
                                             onImportLocalAudio = { localAudioPicker.launch(arrayOf("audio/*")) },
                                             isSignedIn = youtubeAuthState.isSignedIn,
+                                            signedInAccountLabel = youtubeAuthState.accountLabel,
                                             onOpenYouTubeSignIn = { showYouTubeLogin = true },
                                             onSignOutYouTube = vm::signOutYouTube,
                                         )
@@ -326,13 +328,14 @@ class MainActivity : ComponentActivity() {
                     if (showYouTubeLogin) {
                         YouTubeLoginDialog(
                             onDismiss = { showYouTubeLogin = false },
-                            onAuthenticated = { cookie, visitorData, dataSyncId, authUser ->
+                            onAuthenticated = { cookie, visitorData, dataSyncId, authUser, accountLabel ->
                                 showYouTubeLogin = false
                                 vm.saveYouTubeAuth(
                                     cookie = cookie,
                                     visitorData = visitorData,
                                     dataSyncId = dataSyncId,
                                     authUser = authUser,
+                                    accountLabel = accountLabel,
                                 )
                             },
                         )

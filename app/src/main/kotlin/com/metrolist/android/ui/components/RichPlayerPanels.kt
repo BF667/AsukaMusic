@@ -86,6 +86,10 @@ fun BassReactiveArtworkStage(
         label = "playPausePop",
     )
 
+    val artworkSize = 286.dp
+    val combinedScale = artworkScale * playPausePop
+    val activeTilt = if (vinylSpinEnabled && isPlaying) vinylAngle else artworkTilt
+
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -93,45 +97,169 @@ fun BassReactiveArtworkStage(
         contentAlignment = Alignment.Center,
     ) {
         if (isRich) {
-            Canvas(modifier = Modifier.size(324.dp)) {
+            Canvas(
+                modifier = Modifier
+                    .size(344.dp)
+                    .graphicsLayer {
+                        translationY = artworkLiftY
+                        if (!vinylSpinEnabled) {
+                            rotationZ = artworkTilt
+                        }
+                    },
+            ) {
                 val center = Offset(size.width / 2f, size.height / 2f)
-                val baseRadius = size.minDimension * 0.42f
-
-                val ringRadius = baseRadius + (bassEnergy * 20f + beatPulse * 32f)
-                drawCircle(
-                    brush = Brush.sweepGradient(
-                        listOf(artColors.vibrant, artColors.accentGlow, artColors.dominant, artColors.vibrant),
-                        center = center,
-                    ),
-                    radius = ringRadius,
-                    center = center,
-                    alpha = (0.16f + beatPulse * 0.48f).coerceIn(0f, 0.72f),
-                    style = Stroke(width = 2.5.dp.toPx() + beatPulse * 2.5.dp.toPx()),
-                )
-
-                drawCircle(
-                    color = artColors.accentGlow.copy(alpha = (0.12f + bassEnergy * 0.30f).coerceIn(0f, 0.48f)),
-                    radius = baseRadius + bassEnergy * 14f,
-                    center = center,
-                    style = Stroke(width = 1.5.dp.toPx()),
-                )
-
+                val artSidePx = artworkSize.toPx() * combinedScale
+                val halfArt = artSidePx / 2f
                 val count = spectrumBands.size.coerceAtLeast(1)
-                for (i in 0 until count) {
-                    val band = spectrumBands[i]
-                    val angle = (i.toFloat() / count) * (2f * PI.toFloat()) - (PI.toFloat() / 2f)
-                    val startR = baseRadius + 4.dp.toPx()
-                    val barLen = 5.dp.toPx() + band * 26.dp.toPx() * (if (isPlaying) 1f else 0.18f)
-                    val start = Offset(center.x + cos(angle) * startR, center.y + sin(angle) * startR)
-                    val end = Offset(center.x + cos(angle) * (startR + barLen), center.y + sin(angle) * (startR + barLen))
-                    drawLine(
-                        color = lerp(artColors.vibrant, artColors.accentGlow, i / count.toFloat())
-                            .copy(alpha = (0.32f + band * 0.64f).coerceIn(0f, 0.94f)),
-                        start = start,
-                        end = end,
-                        strokeWidth = 3.5.dp.toPx(),
-                        cap = StrokeCap.Round,
+
+                if (vinylSpinEnabled) {
+                    val baseRadius = halfArt
+                    val ringRadius = baseRadius + (bassEnergy * 12.dp.toPx() + beatPulse * 18.dp.toPx())
+                    drawCircle(
+                        brush = Brush.sweepGradient(
+                            listOf(artColors.vibrant, artColors.accentGlow, artColors.dominant, artColors.vibrant),
+                            center = center,
+                        ),
+                        radius = ringRadius,
+                        center = center,
+                        alpha = (0.18f + beatPulse * 0.48f).coerceIn(0f, 0.74f),
+                        style = Stroke(width = 2.5.dp.toPx() + beatPulse * 2.5.dp.toPx()),
                     )
+
+                    drawCircle(
+                        color = artColors.accentGlow.copy(alpha = (0.14f + bassEnergy * 0.32f).coerceIn(0f, 0.50f)),
+                        radius = baseRadius + bassEnergy * 8.dp.toPx(),
+                        center = center,
+                        style = Stroke(width = 1.5.dp.toPx()),
+                    )
+
+                    for (i in 0 until count) {
+                        val band = spectrumBands[i]
+                        val angle = (i.toFloat() / count) * (2f * PI.toFloat()) - (PI.toFloat() / 2f)
+                        val startR = baseRadius + 4.dp.toPx()
+                        val barLen = 4.dp.toPx() + band * 22.dp.toPx() * (if (isPlaying) 1f else 0.18f)
+                        val start = Offset(center.x + cos(angle) * startR, center.y + sin(angle) * startR)
+                        val end = Offset(center.x + cos(angle) * (startR + barLen), center.y + sin(angle) * (startR + barLen))
+                        drawLine(
+                            color = lerp(artColors.vibrant, artColors.accentGlow, i / count.toFloat())
+                                .copy(alpha = (0.32f + band * 0.64f).coerceIn(0f, 0.94f)),
+                            start = start,
+                            end = end,
+                            strokeWidth = 3.5.dp.toPx(),
+                            cap = StrokeCap.Round,
+                        )
+                    }
+                } else {
+                    val artCornerPx = (cornerRadiusDp.dp.toPx() * combinedScale).coerceIn(0f, halfArt)
+
+                    // Soft square ambient glow framing the cover art
+                    val glowExpand = 10.dp.toPx() + bassEnergy * 10.dp.toPx() + beatPulse * 12.dp.toPx()
+                    val glowSide = artSidePx + glowExpand * 2f
+                    val glowCorner = (artCornerPx + glowExpand * 0.85f).coerceAtMost(glowSide * 0.5f)
+                    drawRoundRect(
+                        brush = Brush.sweepGradient(
+                            listOf(artColors.vibrant, artColors.accentGlow, artColors.dominant, artColors.vibrant),
+                            center = center,
+                        ),
+                        topLeft = Offset(center.x - glowSide / 2f, center.y - glowSide / 2f),
+                        size = Size(glowSide, glowSide),
+                        cornerRadius = CornerRadius(glowCorner, glowCorner),
+                        alpha = (0.10f + bassEnergy * 0.16f + beatPulse * 0.14f).coerceIn(0f, 0.36f),
+                    )
+
+                    // Outer pulsing rounded-square beat ring
+                    val outerExpand = 5.dp.toPx() + bassEnergy * 8.dp.toPx() + beatPulse * 14.dp.toPx()
+                    val outerSide = artSidePx + outerExpand * 2f
+                    val outerCorner = (artCornerPx + outerExpand * 0.85f).coerceAtMost(outerSide * 0.5f)
+                    drawRoundRect(
+                        brush = Brush.sweepGradient(
+                            listOf(artColors.vibrant, artColors.accentGlow, artColors.dominant, artColors.vibrant),
+                            center = center,
+                        ),
+                        topLeft = Offset(center.x - outerSide / 2f, center.y - outerSide / 2f),
+                        size = Size(outerSide, outerSide),
+                        cornerRadius = CornerRadius(outerCorner, outerCorner),
+                        alpha = (0.22f + beatPulse * 0.52f).coerceIn(0f, 0.78f),
+                        style = Stroke(width = 2.5.dp.toPx() + beatPulse * 2.5.dp.toPx()),
+                    )
+
+                    // Inner tight rounded-square bass contour
+                    val innerExpand = 1.5.dp.toPx() + bassEnergy * 5.dp.toPx()
+                    val innerSide = artSidePx + innerExpand * 2f
+                    val innerCorner = (artCornerPx + innerExpand * 0.85f).coerceAtMost(innerSide * 0.5f)
+                    drawRoundRect(
+                        color = artColors.accentGlow.copy(alpha = (0.16f + bassEnergy * 0.34f).coerceIn(0f, 0.54f)),
+                        topLeft = Offset(center.x - innerSide / 2f, center.y - innerSide / 2f),
+                        size = Size(innerSide, innerSide),
+                        cornerRadius = CornerRadius(innerCorner, innerCorner),
+                        style = Stroke(width = 1.5.dp.toPx()),
+                    )
+
+                    // Square-perimeter spectrum bars evenly distributed around the rounded cover art
+                    val barGap = 4.dp.toPx()
+                    val pHalf = halfArt + barGap
+                    val pCorner = (artCornerPx + barGap * 0.85f).coerceIn(0f, pHalf)
+                    val innerSpan = (pHalf - pCorner).coerceAtLeast(0f)
+                    val flatLen = innerSpan * 2f
+                    val arcLen = (PI.toFloat() / 2f) * pCorner
+                    val sideTotal = flatLen + arcLen
+                    val totalPerimeter = sideTotal * 4f
+
+                    for (i in 0 until count) {
+                        val band = spectrumBands[i]
+                        val dist = (i.toFloat() / count) * totalPerimeter
+                        val sideIdx = ((dist / sideTotal).toInt()).coerceIn(0, 3)
+                        val sideOffset = dist - sideIdx * sideTotal
+
+                        var px = 0f
+                        var py = 0f
+                        var nx = 0f
+                        var ny = 0f
+
+                        if (sideOffset <= flatLen || arcLen <= 0.001f) {
+                            val t = if (flatLen > 0f) (sideOffset / flatLen).coerceIn(0f, 1f) else 0f
+                            val along = -innerSpan + t * flatLen
+                            when (sideIdx) {
+                                0 -> { px = along; py = -pHalf; nx = 0f; ny = -1f }
+                                1 -> { px = pHalf; py = along; nx = 1f; ny = 0f }
+                                2 -> { px = -along; py = pHalf; nx = 0f; ny = 1f }
+                                else -> { px = -pHalf; py = -along; nx = -1f; ny = 0f }
+                            }
+                        } else {
+                            val arcT = ((sideOffset - flatLen) / arcLen).coerceIn(0f, 1f)
+                            val startAngle = when (sideIdx) {
+                                0 -> -(PI.toFloat() / 2f)
+                                1 -> 0f
+                                2 -> PI.toFloat() / 2f
+                                else -> PI.toFloat()
+                            }
+                            val angle = startAngle + arcT * (PI.toFloat() / 2f)
+                            val cxCorner = when (sideIdx) {
+                                0, 1 -> innerSpan
+                                else -> -innerSpan
+                            }
+                            val cyCorner = when (sideIdx) {
+                                1, 2 -> innerSpan
+                                else -> -innerSpan
+                            }
+                            nx = cos(angle)
+                            ny = sin(angle)
+                            px = cxCorner + nx * pCorner
+                            py = cyCorner + ny * pCorner
+                        }
+
+                        val barLen = 4.dp.toPx() + band * 20.dp.toPx() * (if (isPlaying) 1f else 0.18f)
+                        val start = Offset(center.x + px, center.y + py)
+                        val end = Offset(start.x + nx * barLen, start.y + ny * barLen)
+                        drawLine(
+                            color = lerp(artColors.vibrant, artColors.accentGlow, i / count.toFloat())
+                                .copy(alpha = (0.34f + band * 0.62f).coerceIn(0f, 0.94f)),
+                            start = start,
+                            end = end,
+                            strokeWidth = 3.5.dp.toPx(),
+                            cap = StrokeCap.Round,
+                        )
+                    }
                 }
             }
         }
@@ -141,16 +269,15 @@ fun BassReactiveArtworkStage(
         TrackArtwork(
             url = thumbnailUrl,
             contentDescription = title,
-            size = 286.dp,
+            size = artworkSize,
             cornerRadius = effectiveCorner,
             isCircle = vinylSpinEnabled,
             modifier = Modifier
                 .graphicsLayer {
-                    val combinedScale = artworkScale * playPausePop
                     scaleX = combinedScale
                     scaleY = combinedScale
                     translationY = artworkLiftY
-                    rotationZ = if (vinylSpinEnabled && isPlaying) vinylAngle else artworkTilt
+                    rotationZ = activeTilt
                 }
                 .shadow(
                     elevation = if (isPlaying) (if (isRich) (22f + beatPulse * 16f).dp else 20.dp) else 8.dp,

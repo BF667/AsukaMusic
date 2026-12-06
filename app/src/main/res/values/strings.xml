@@ -87,4 +87,10 @@
     <string name="playlist_save_to_library">Save Playlist</string>
     <string name="playlist_saved_to_library">Saved to Library</string>
     <string name="playlist_empty_songs">No tracks yet. Tap Add Songs to curate your mix.</string>
+    <string name="yt_select_google_account">Select Google Account</string>
+    <string name="yt_select_account_sub">Choose an account signed in on this device to connect YouTube Music seamlessly.</string>
+    <string name="yt_switch_account">Switch</string>
+    <string name="yt_use_browser_chooser">Open Google Account Chooser</string>
+    <string name="artist_about">About</string>
+    <string name="action_see_all">See All</string>
 </resources>

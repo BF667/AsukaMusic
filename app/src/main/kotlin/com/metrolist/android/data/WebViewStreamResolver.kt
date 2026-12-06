@@ -2,7 +2,6 @@ package com.metrolist.android.data
 
 import android.annotation.SuppressLint
 import android.content.Context
-import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.webkit.CookieManager
@@ -18,7 +17,10 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import java.io.ByteArrayInputStream
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 sealed class WebStreamOutcome {
@@ -34,6 +36,11 @@ class WebViewStreamResolver(
     private val mainHandler = Handler(Looper.getMainLooper())
     private val seq = AtomicInteger(0)
 
+    private val probeClient = OkHttpClient.Builder()
+        .connectTimeout(5, TimeUnit.SECONDS)
+        .readTimeout(6, TimeUnit.SECONDS)
+        .build()
+
     private var webView: WebView? = null
     private var resolvedUserAgent: String = ""
 
@@ -41,22 +48,27 @@ class WebViewStreamResolver(
     private var activeId: Int = 0
 
     @Volatile
+    private var activeOrigin: String = "https://music.youtube.com"
+
+    @Volatile
     private var activeDeferred: CompletableDeferred<WebStreamOutcome>? = null
 
     suspend fun resolveAudioStream(videoId: String): WebStreamOutcome = mutex.withLock {
         if (videoId.isBlank()) return@withLock WebStreamOutcome.Unavailable
 
+        activeOrigin = "https://music.youtube.com"
         val musicOutcome = loadAndCapture(
             url = "https://music.youtube.com/watch?v=$videoId",
-            timeoutMs = 7_500L,
+            timeoutMs = 8_500L,
         )
         if (musicOutcome is WebStreamOutcome.Success || musicOutcome is WebStreamOutcome.LoginRequired) {
             return@withLock musicOutcome
         }
 
+        activeOrigin = "https://m.youtube.com"
         loadAndCapture(
             url = "https://m.youtube.com/watch?v=$videoId",
-            timeoutMs = 7_500L,
+            timeoutMs = 8_500L,
         )
     }
 
@@ -125,26 +137,52 @@ class WebViewStreamResolver(
                 request: WebResourceRequest?,
             ): WebResourceResponse? {
                 val reqUrl = request?.url?.toString() ?: return null
-                if (reqUrl.contains("googlevideo.com/videoplayback")) {
-                    val lower = reqUrl.lowercase()
+                val method = request.method ?: "GET"
+                val lower = reqUrl.lowercase()
+
+                if (lower.contains("manifest.googlevideo.com") || lower.contains(".m3u8")) {
+                    if (method.equals("GET", ignoreCase = true)) {
+                        val headers = buildStreamHeaders()
+                        if (verifyCandidateUrl(reqUrl, headers, isHls = true)) {
+                            activeDeferred?.complete(
+                                WebStreamOutcome.Success(
+                                    ResolvedStream(
+                                        url = reqUrl,
+                                        userAgent = resolvedUserAgent,
+                                        isHls = true,
+                                        clientName = "WEB_HLS",
+                                        headers = headers,
+                                    ),
+                                ),
+                            )
+                            return emptyResponse()
+                        }
+                    }
+                    return super.shouldInterceptRequest(view, request)
+                }
+
+                if (lower.contains("googlevideo.com/videoplayback")) {
                     val isAudio = lower.contains("mime=audio") || lower.contains("mime%3daudio")
                     val isProgressiveMp4 = lower.contains("itag=18") && (lower.contains("mime=video") || lower.contains("mime%3dvideo"))
 
-                    if (isAudio || isProgressiveMp4) {
+                    if ((isAudio || isProgressiveMp4) && method.equals("GET", ignoreCase = true)) {
                         val cleaned = stripStreamingChunkParams(reqUrl)
-                        activeDeferred?.complete(
-                            WebStreamOutcome.Success(
-                                ResolvedStream(
-                                    url = cleaned,
-                                    userAgent = resolvedUserAgent,
-                                    isHls = false,
-                                    clientName = "WEB_PLAYER",
+                        val headers = buildStreamHeaders()
+                        if (verifyCandidateUrl(cleaned, headers, isHls = false)) {
+                            activeDeferred?.complete(
+                                WebStreamOutcome.Success(
+                                    ResolvedStream(
+                                        url = cleaned,
+                                        userAgent = resolvedUserAgent,
+                                        isHls = false,
+                                        clientName = "WEB_PLAYER",
+                                        headers = headers,
+                                    ),
                                 ),
-                            ),
-                        )
-                        return emptyResponse()
+                            )
+                            return emptyResponse()
+                        }
                     }
-                    // Block non-audio video streams to save bandwidth and prevent video buffering
                     if (lower.contains("mime=video") || lower.contains("mime%3dvideo")) {
                         return emptyResponse()
                     }
@@ -186,18 +224,51 @@ class WebViewStreamResolver(
         wv
     }
 
-    private fun stripStreamingChunkParams(rawUrl: String): String {
-        val uri = runCatching { Uri.parse(rawUrl) }.getOrNull() ?: return rawUrl
-        val builder = uri.buildUpon().clearQuery()
-        val dropKeys = setOf("ump", "srfvp", "range", "rn", "rbuf", "alr")
-        for (name in uri.queryParameterNames) {
-            if (name.lowercase() !in dropKeys) {
-                uri.getQueryParameters(name).forEach { v ->
-                    builder.appendQueryParameter(name, v)
+    private fun buildStreamHeaders(): Map<String, String> {
+        val origin = activeOrigin
+        val map = LinkedHashMap<String, String>()
+        map["User-Agent"] = resolvedUserAgent
+        map["Origin"] = origin
+        map["Referer"] = "$origin/"
+        val cookie = runCatching { CookieManager.getInstance().getCookie(origin).orEmpty() }.getOrDefault("")
+        if (cookie.isNotBlank()) {
+            map["Cookie"] = cookie
+        }
+        return map
+    }
+
+    private fun verifyCandidateUrl(url: String, headers: Map<String, String>, isHls: Boolean): Boolean {
+        return runCatching {
+            val builder = Request.Builder().url(url)
+            headers.forEach { (k, v) -> builder.header(k, v) }
+            if (!isHls) {
+                builder.header("Range", "bytes=0-1023")
+            }
+            probeClient.newCall(builder.build()).execute().use { resp ->
+                if (resp.code !in 200..299) return@use false
+                val contentType = resp.header("Content-Type").orEmpty().lowercase()
+                if (isHls) {
+                    val body = resp.body?.string().orEmpty()
+                    body.contains("#EXTM3U")
+                } else {
+                    !contentType.startsWith("text/html") && !contentType.startsWith("text/plain")
                 }
             }
+        }.getOrDefault(false)
+    }
+
+    private fun stripStreamingChunkParams(rawUrl: String): String {
+        val qIdx = rawUrl.indexOf('?')
+        if (qIdx < 0) return rawUrl
+        val base = rawUrl.substring(0, qIdx)
+        val query = rawUrl.substring(qIdx + 1)
+        val dropKeys = setOf("ump", "srfvp", "range", "rn", "rbuf", "alr")
+        val kept = query.split("&").filter { pair ->
+            val eq = pair.indexOf('=')
+            val key = (if (eq >= 0) pair.substring(0, eq) else pair).lowercase()
+            key.isNotBlank() && key !in dropKeys
         }
-        return builder.build().toString()
+        return if (kept.isEmpty()) base else "$base?${kept.joinToString("&")}"
     }
 
     private fun emptyResponse(): WebResourceResponse =

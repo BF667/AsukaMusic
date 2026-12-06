@@ -31,6 +31,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.util.concurrent.ConcurrentHashMap
 
 data class PlaybackUiState(
     val queue: List<Song> = emptyList(),
@@ -67,8 +68,17 @@ class PlayerController(
 
     @Volatile
     var activeStreamUserAgent: String =
-        "com.google.android.apps.youtube.vr.oculus/1.62.27 (Linux; U; Android 14; Quest 3 Build/UKQ1.231003.002)"
+        "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 14; Quest 3 Build/UKQ1.231003.002)"
         private set
+
+    @Volatile
+    var activeStreamHeaders: Map<String, String> = mapOf("User-Agent" to activeStreamUserAgent)
+        private set
+
+    private val streamHeadersByUrl = ConcurrentHashMap<String, Map<String, String>>()
+
+    fun headersForUri(uri: String): Map<String, String> =
+        streamHeadersByUrl[uri] ?: activeStreamHeaders
 
     private var player: Player? = null
     private var controllerStarted = false
@@ -79,6 +89,7 @@ class PlayerController(
 
     private var pendingCandidates: List<ResolvedStream> = emptyList()
     private var candidateIndex: Int = 0
+    private var triedWebRecoveryForCurrent: Boolean = false
 
     private var currentSpeed = 1.0f
     private var currentPitch = 1.0f
@@ -126,13 +137,35 @@ class PlayerController(
                 }
 
                 override fun onPlayerError(error: PlaybackException) {
+                    val song = _state.value.currentSong
                     if (candidateIndex + 1 < pendingCandidates.size) {
                         candidateIndex++
-                        val song = _state.value.currentSong
                         if (song != null) {
                             prepareCandidate(p, song, pendingCandidates[candidateIndex])
                             return
                         }
+                    }
+                    if (song != null && !song.isLocal && !triedWebRecoveryForCurrent) {
+                        triedWebRecoveryForCurrent = true
+                        resolveJob?.cancel()
+                        resolveJob = scope.launch {
+                            val recovered = ytClient.resolveWebFallbackStream(song.id)
+                            if (recovered != null && _state.value.currentSong?.id == song.id) {
+                                pendingCandidates = listOf(recovered)
+                                candidateIndex = 0
+                                prepareCandidate(p, song, recovered)
+                            } else {
+                                val detail = extractReadableError(error)
+                                _state.update {
+                                    it.copy(
+                                        isPlaying = false,
+                                        isBuffering = false,
+                                        playbackError = detail,
+                                    )
+                                }
+                            }
+                        }
+                        return
                     }
                     val detail = extractReadableError(error)
                     _state.update {
@@ -414,6 +447,7 @@ class PlayerController(
         }
 
         _state.update { it.copy(isBuffering = true, playbackError = null, requiresBotSignIn = false) }
+        triedWebRecoveryForCurrent = false
         resolveJob = scope.launch {
             val candidates = if (song.isLocal) {
                 listOf(ResolvedStream(url = song.localUri!!, userAgent = activeStreamUserAgent))
@@ -456,7 +490,14 @@ class PlayerController(
     }
 
     private fun prepareCandidate(p: Player, song: Song, candidate: ResolvedStream) {
+        val headers = candidate.headers.ifEmpty { mapOf("User-Agent" to candidate.userAgent) }
         activeStreamUserAgent = candidate.userAgent
+        activeStreamHeaders = headers
+        if (streamHeadersByUrl.size > 32) {
+            streamHeadersByUrl.clear()
+        }
+        streamHeadersByUrl[candidate.url] = headers
+
         val metadata = MediaMetadata.Builder()
             .setTitle(song.title)
             .setArtist(song.artist)

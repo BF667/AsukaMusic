@@ -32,6 +32,28 @@ data class MusicCollection(
     val thumbnailUrl: String? = null,
     val type: CollectionType = CollectionType.PLAYLIST,
     val browseId: String = id,
+    val params: String? = null,
+)
+
+@Serializable
+data class CollectionSection(
+    val title: String,
+    val songs: List<Song> = emptyList(),
+    val collections: List<MusicCollection> = emptyList(),
+    val moreBrowseId: String? = null,
+    val moreParams: String? = null,
+)
+
+@Serializable
+data class CollectionDetail(
+    val title: String,
+    val subtitle: String = "",
+    val description: String = "",
+    val thumbnailUrl: String? = null,
+    val artistName: String? = null,
+    val artistBrowseId: String? = null,
+    val songs: List<Song> = emptyList(),
+    val sections: List<CollectionSection> = emptyList(),
 )
 
 @Serializable

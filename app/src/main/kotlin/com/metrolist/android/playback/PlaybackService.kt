@@ -5,14 +5,17 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.TransferListener
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
@@ -35,21 +38,39 @@ class PlaybackService : MediaSessionService() {
         val bassProcessor = app.bassProcessor
         val playerController = app.playerController
 
-        // Build HTTP DataSource factory that dynamically applies the matching client User-Agent
-        // for resolved YouTube Music / googlevideo streams, avoiding CDN 403/404 mismatches.
+        // Build HTTP DataSource factory that dynamically applies the exact verified headers
+        // per stream URI (User-Agent only for native clients; Origin/Referer/Cookie for web streams).
+        val baseHttpFactory = DefaultHttpDataSource.Factory()
+            .setAllowCrossProtocolRedirects(true)
+            .setConnectTimeoutMs(15_000)
+            .setReadTimeoutMs(20_000)
+
         val dynamicHttpFactory = DataSource.Factory {
-            val httpFactory = DefaultHttpDataSource.Factory()
-                .setAllowCrossProtocolRedirects(true)
-                .setConnectTimeoutMs(15_000)
-                .setReadTimeoutMs(20_000)
-                .setUserAgent(playerController.activeStreamUserAgent)
-                .setDefaultRequestProperties(
-                    mapOf(
-                        "Origin" to "https://www.youtube.com",
-                        "Referer" to "https://www.youtube.com/",
-                    ),
-                )
-            httpFactory.createDataSource()
+            val upstream = baseHttpFactory.createDataSource()
+            object : DataSource {
+                override fun addTransferListener(transferListener: TransferListener) {
+                    upstream.addTransferListener(transferListener)
+                }
+
+                override fun open(dataSpec: DataSpec): Long {
+                    upstream.clearAllRequestProperties()
+                    val headers = playerController.headersForUri(dataSpec.uri.toString())
+                    headers.forEach { (key, value) ->
+                        upstream.setRequestProperty(key, value)
+                    }
+                    return upstream.open(dataSpec)
+                }
+
+                override fun read(buffer: ByteArray, offset: Int, length: Int): Int =
+                    upstream.read(buffer, offset, length)
+
+                override fun getUri(): Uri? = upstream.uri
+
+                override fun getResponseHeaders(): Map<String, List<String>> =
+                    upstream.responseHeaders
+
+                override fun close() = upstream.close()
+            }
         }
         val dataSourceFactory = DefaultDataSource.Factory(this, dynamicHttpFactory)
 

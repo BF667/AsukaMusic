@@ -94,6 +94,7 @@ fun LibraryScreen(
     onClearHistory: () -> Unit,
     onImportLocalAudio: () -> Unit,
     isSignedIn: Boolean = false,
+    signedInAccountLabel: String = "",
     onOpenYouTubeSignIn: () -> Unit = {},
     onSignOutYouTube: () -> Unit = {},
 ) {
@@ -296,11 +297,17 @@ fun LibraryScreen(
                     Spacer(Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = stringResource(
-                                if (isSignedIn) R.string.yt_signed_in_label else R.string.yt_account_title,
-                            ),
+                            text = if (isSignedIn && signedInAccountLabel.isNotBlank()) {
+                                "${stringResource(R.string.yt_signed_in_label)} • $signedInAccountLabel"
+                            } else {
+                                stringResource(
+                                    if (isSignedIn) R.string.yt_signed_in_label else R.string.yt_account_title,
+                                )
+                            },
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                         Text(
                             text = stringResource(
