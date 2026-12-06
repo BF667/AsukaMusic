@@ -8,6 +8,11 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
@@ -128,17 +133,29 @@ class MainActivity : ComponentActivity() {
                                     .fillMaxWidth()
                                     .windowInsetsPadding(WindowInsets.navigationBars),
                             ) {
-                                if (playbackState.currentSong != null) {
-                                    MiniPlayerBar(
-                                        playbackState = playbackState,
-                                        preferences = preferences,
-                                        bassEnergy = bassEnergy,
-                                        beatPulse = beatPulse,
-                                        onExpand = { playerExpanded = true },
-                                        onTogglePlayPause = vm::togglePlayPause,
-                                        onSkipNext = vm::skipNext,
-                                    )
-                                    Spacer(Modifier.height(6.dp))
+                                AnimatedVisibility(
+                                    visible = playbackState.currentSong != null,
+                                    enter = slideInVertically(
+                                        animationSpec = spring(
+                                            dampingRatio = 0.74f,
+                                            stiffness = Spring.StiffnessMediumLow,
+                                        ),
+                                        initialOffsetY = { it },
+                                    ) + fadeIn(tween(180)),
+                                    exit = slideOutVertically { it } + fadeOut(tween(140)),
+                                ) {
+                                    Column {
+                                        MiniPlayerBar(
+                                            playbackState = playbackState,
+                                            preferences = preferences,
+                                            bassEnergy = bassEnergy,
+                                            beatPulse = beatPulse,
+                                            onExpand = { playerExpanded = true },
+                                            onTogglePlayPause = vm::togglePlayPause,
+                                            onSkipNext = vm::skipNext,
+                                        )
+                                        Spacer(Modifier.height(6.dp))
+                                    }
                                 }
                                 AsukaBottomNavBar(
                                     selectedTab = selectedTab,
@@ -269,8 +286,20 @@ class MainActivity : ComponentActivity() {
 
                     AnimatedVisibility(
                         visible = playerExpanded && playbackState.currentSong != null,
-                        enter = slideInVertically { it },
-                        exit = slideOutVertically { it },
+                        enter = slideInVertically(
+                            animationSpec = spring(
+                                dampingRatio = 0.78f,
+                                stiffness = Spring.StiffnessMediumLow,
+                            ),
+                            initialOffsetY = { it },
+                        ) + fadeIn(tween(180)),
+                        exit = slideOutVertically(
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioNoBouncy,
+                                stiffness = Spring.StiffnessMedium,
+                            ),
+                            targetOffsetY = { it },
+                        ) + fadeOut(tween(160)),
                     ) {
                         BackHandler { playerExpanded = false }
                         val currentSong = playbackState.currentSong

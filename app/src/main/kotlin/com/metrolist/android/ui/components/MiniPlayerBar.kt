@@ -1,8 +1,15 @@
 package com.metrolist.android.ui.components
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -31,10 +38,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -45,6 +55,8 @@ import com.metrolist.android.data.MiniPlayerStyle
 import com.metrolist.android.data.UserPreferences
 import com.metrolist.android.playback.PlaybackUiState
 import com.metrolist.android.ui.theme.rememberArtworkColors
+import kotlin.math.PI
+import kotlin.math.sin
 
 @Composable
 fun MiniPlayerBar(
@@ -59,19 +71,67 @@ fun MiniPlayerBar(
 ) {
     val song = playbackState.currentSong ?: return
     val artColors = rememberArtworkColors(song.thumbnailUrl)
-    val richEnabled = preferences.richPlayerEnabled && playbackState.isPlaying
+    val richEnabled = preferences.richPlayerEnabled
+    val isActivePlaying = playbackState.isPlaying
+    val intensity = preferences.bassBounceIntensity
+
+    val animatedDominant by animateColorAsState(artColors.dominant, tween(480), label = "miniDom")
+    val animatedVibrant by animateColorAsState(artColors.vibrant, tween(480), label = "miniVib")
+    val animatedBackdrop by animateColorAsState(artColors.darkBackdrop, tween(480), label = "miniBack")
+    val animatedGlow by animateColorAsState(artColors.accentGlow, tween(480), label = "miniGlow")
+
+    val smoothBass by animateFloatAsState(
+        targetValue = if (richEnabled && isActivePlaying) bassEnergy else 0f,
+        animationSpec = spring(
+            dampingRatio = 0.45f,
+            stiffness = Spring.StiffnessMedium,
+        ),
+        label = "miniSmoothBass",
+    )
+    val smoothBeat by animateFloatAsState(
+        targetValue = if (richEnabled && isActivePlaying) beatPulse else 0f,
+        animationSpec = spring(
+            dampingRatio = 0.38f,
+            stiffness = Spring.StiffnessMediumLow,
+        ),
+        label = "miniSmoothBeat",
+    )
+
+    val waveTransition = rememberInfiniteTransition(label = "miniBottomUpWave")
+    val wavePhase by waveTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = (2 * PI).toFloat(),
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 3600, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "miniWavePhase",
+    )
 
     val thumbScale by animateFloatAsState(
-        targetValue = if (richEnabled) {
-            1f + (bassEnergy * 0.08f + beatPulse * 0.09f) * preferences.bassBounceIntensity
+        targetValue = if (richEnabled && isActivePlaying) {
+            1f + (smoothBass * 0.08f + smoothBeat * 0.11f) * intensity
         } else {
             1f
         },
         animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
+            dampingRatio = 0.40f,
             stiffness = Spring.StiffnessMediumLow,
         ),
         label = "miniThumbBounce",
+    )
+
+    val containerLiftY by animateFloatAsState(
+        targetValue = if (richEnabled && isActivePlaying) {
+            -(smoothBeat * 5.5f + smoothBass * 2.5f) * intensity
+        } else {
+            0f
+        },
+        animationSpec = spring(
+            dampingRatio = 0.42f,
+            stiffness = Spring.StiffnessMedium,
+        ),
+        label = "miniBarBounce",
     )
 
     val containerShape = when (preferences.miniPlayerStyle) {
@@ -94,48 +154,110 @@ fun MiniPlayerBar(
 
     val borderStroke = if (richEnabled) {
         BorderStroke(
-            width = 0.8.dp,
-            brush = Brush.horizontalGradient(
+            width = (0.8f + smoothBeat * 0.8f * intensity).dp,
+            brush = Brush.verticalGradient(
                 listOf(
-                    artColors.vibrant.copy(alpha = (0.35f + beatPulse * 0.45f).coerceIn(0f, 0.9f)),
                     Color.White.copy(alpha = 0.14f),
+                    animatedVibrant.copy(alpha = (0.42f + smoothBass * 0.25f).coerceIn(0f, 0.90f)),
+                    animatedGlow.copy(alpha = (0.50f + smoothBeat * 0.48f).coerceIn(0f, 1f)),
                 ),
             ),
         )
     } else {
-        BorderStroke(0.6.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
+        BorderStroke(0.6.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f))
     }
 
     Surface(
         shape = containerShape,
         color = if (richEnabled) {
-            Color(0xFF1A181D).copy(alpha = 0.94f)
+            lerp(animatedBackdrop, Color(0xFF141219), 0.32f)
         } else {
             MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.95f)
         },
         border = borderStroke,
-        shadowElevation = 12.dp,
+        shadowElevation = (12f + smoothBeat * 8f * intensity).dp,
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = horizontalPad)
+            .graphicsLayer {
+                translationY = containerLiftY
+            }
             .clickable(onClick = onExpand)
             .testTag("mini_player_bar"),
     ) {
-        val bgModifier = if (richEnabled) {
-            Modifier.background(
-                Brush.horizontalGradient(
-                    listOf(
-                        artColors.darkBackdrop.copy(alpha = 0.48f + bassEnergy * 0.24f),
-                        artColors.dominant.copy(alpha = 0.22f + beatPulse * 0.18f),
-                        Color(0xFF1A181D).copy(alpha = 0.88f),
-                    ),
-                ),
-            )
-        } else {
-            Modifier
-        }
+        Column(
+            modifier = Modifier.drawBehind {
+                if (!richEnabled) return@drawBehind
 
-        Column(modifier = bgModifier) {
+                // Deep cover-art vertical base tint (brighter at the bottom edge, fading upward)
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        colors = listOf(
+                            lerp(animatedBackdrop, Color(0xFF121017), 0.35f),
+                            lerp(animatedDominant, animatedBackdrop, 0.45f).copy(alpha = 0.88f),
+                            lerp(animatedVibrant, animatedDominant, 0.30f).copy(
+                                alpha = (0.55f + smoothBass * 0.30f + smoothBeat * 0.15f).coerceIn(0f, 0.95f),
+                            ),
+                        ),
+                    ),
+                )
+
+                // Primary animated bottom-to-up bouncing cover-art color surge
+                val drift = sin(wavePhase) * size.width * 0.18f
+                val surgeBoost = (smoothBass * 0.50f + smoothBeat * 0.65f) * intensity
+                val surgeCenter = Offset(
+                    x = size.width * 0.36f + drift,
+                    y = size.height * (1.12f - (0.34f * surgeBoost).coerceIn(0f, 0.70f)),
+                )
+                val surgeRadius = size.width * (0.48f + surgeBoost * 0.38f)
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            animatedGlow.copy(alpha = (0.36f + smoothBeat * 0.50f).coerceIn(0f, 0.88f)),
+                            animatedVibrant.copy(alpha = (0.28f + smoothBass * 0.35f).coerceIn(0f, 0.72f)),
+                            Color.Transparent,
+                        ),
+                        center = surgeCenter,
+                        radius = surgeRadius.coerceAtLeast(1f),
+                    ),
+                    center = surgeCenter,
+                    radius = surgeRadius.coerceAtLeast(1f),
+                )
+
+                // Secondary bottom-up upward-bouncing bloom on the right side
+                val secondaryCenter = Offset(
+                    x = size.width * 0.74f - drift * 0.8f,
+                    y = size.height * (1.08f - (0.28f * surgeBoost).coerceIn(0f, 0.60f)),
+                )
+                val secondaryRadius = size.width * (0.40f + smoothBass * 0.30f * intensity)
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            animatedVibrant.copy(alpha = (0.28f + smoothBass * 0.42f).coerceIn(0f, 0.78f)),
+                            Color.Transparent,
+                        ),
+                        center = secondaryCenter,
+                        radius = secondaryRadius.coerceAtLeast(1f),
+                    ),
+                    center = secondaryCenter,
+                    radius = secondaryRadius.coerceAtLeast(1f),
+                )
+
+                // Bottom edge upward-rising luminous crest
+                val crestTopY = (size.height * (0.58f - smoothBeat * 0.40f * intensity)).coerceIn(0f, size.height)
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        colors = listOf(
+                            Color.Transparent,
+                            animatedVibrant.copy(alpha = (0.14f + smoothBass * 0.24f).coerceIn(0f, 0.48f)),
+                            animatedGlow.copy(alpha = (0.24f + smoothBeat * 0.44f).coerceIn(0f, 0.74f)),
+                        ),
+                        startY = crestTopY,
+                        endY = size.height,
+                    ),
+                )
+            },
+        ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
@@ -151,8 +273,13 @@ fun MiniPlayerBar(
                         .graphicsLayer {
                             scaleX = thumbScale
                             scaleY = thumbScale
+                            translationY = if (richEnabled && isActivePlaying) {
+                                -(smoothBeat * 2.5f) * intensity
+                            } else {
+                                0f
+                            }
                         }
-                        .shadow(4.dp, RoundedCornerShape(8.dp)),
+                        .shadow(6.dp, RoundedCornerShape(8.dp), ambientColor = animatedVibrant, spotColor = animatedGlow),
                 )
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
@@ -174,7 +301,7 @@ fun MiniPlayerBar(
                         color = if (playbackState.requiresBotSignIn) {
                             MaterialTheme.colorScheme.error
                         } else if (richEnabled) {
-                            Color.White.copy(alpha = 0.70f)
+                            Color.White.copy(alpha = 0.78f)
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
                         },
@@ -184,7 +311,7 @@ fun MiniPlayerBar(
                 }
                 if (playbackState.isBuffering) {
                     CircularProgressIndicator(
-                        color = if (richEnabled) artColors.accentGlow else MaterialTheme.colorScheme.primary,
+                        color = if (richEnabled) animatedGlow else MaterialTheme.colorScheme.primary,
                         modifier = Modifier
                             .padding(end = 6.dp)
                             .size(20.dp),
@@ -211,7 +338,7 @@ fun MiniPlayerBar(
                     Icon(
                         imageVector = Icons.Rounded.SkipNext,
                         contentDescription = stringResource(R.string.action_next),
-                        tint = if (richEnabled) Color.White.copy(alpha = 0.9f) else MaterialTheme.colorScheme.onSurface,
+                        tint = if (richEnabled) Color.White.copy(alpha = 0.92f) else MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.size(26.dp),
                     )
                 }
@@ -219,16 +346,22 @@ fun MiniPlayerBar(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(2.dp)
-                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)),
+                    .height(2.5.dp)
+                    .background(Color.White.copy(alpha = 0.14f)),
             ) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth(progress)
-                        .height(2.dp)
+                        .height(2.5.dp)
                         .clip(RoundedCornerShape(2.dp))
                         .background(
-                            if (richEnabled) artColors.accentGlow else MaterialTheme.colorScheme.primary,
+                            if (richEnabled) {
+                                Brush.horizontalGradient(listOf(animatedVibrant, animatedGlow))
+                            } else {
+                                Brush.horizontalGradient(
+                                    listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.tertiary),
+                                )
+                            },
                         ),
                 )
             }

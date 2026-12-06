@@ -101,9 +101,11 @@ class YouTubeAuthStore(private val context: Context) {
     }
 
     fun currentCookieOrWebView(domain: String = "https://music.youtube.com"): String {
+        val wvCookie = runCatching { CookieManager.getInstance().getCookie(domain).orEmpty() }.getOrDefault("")
+        if (extractSapisid(wvCookie) != null) return wvCookie
         val saved = _state.value.cookie
         if (saved.isNotBlank()) return saved
-        return runCatching { CookieManager.getInstance().getCookie(domain).orEmpty() }.getOrDefault("")
+        return wvCookie
     }
 
     suspend fun saveSession(

@@ -2,6 +2,7 @@ package com.metrolist.android.data
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Bitmap
 import android.os.Handler
 import android.os.Looper
 import android.webkit.CookieManager
@@ -31,6 +32,7 @@ sealed class WebStreamOutcome {
 
 class WebViewStreamResolver(
     private val context: Context,
+    private val authStore: YouTubeAuthStore? = null,
 ) {
     private val mutex = Mutex()
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -56,20 +58,50 @@ class WebViewStreamResolver(
     suspend fun resolveAudioStream(videoId: String): WebStreamOutcome = mutex.withLock {
         if (videoId.isBlank()) return@withLock WebStreamOutcome.Unavailable
 
+        // Sync persisted cookies into CookieManager if needed
+        syncSavedCookiesIfMissing()
+
+        // Prefer m.youtube.com with MediaSource disabled so YouTube emits progressive/HLS GET URLs
+        // instead of SABR POST chunks, while carrying full logged-in CookieManager cookies.
+        activeOrigin = "https://m.youtube.com"
+        val mobileOutcome = loadAndCapture(
+            url = "https://m.youtube.com/watch?v=$videoId",
+            timeoutMs = 9_000L,
+        )
+        if (mobileOutcome is WebStreamOutcome.Success) {
+            return@withLock mobileOutcome
+        }
+
         activeOrigin = "https://music.youtube.com"
         val musicOutcome = loadAndCapture(
             url = "https://music.youtube.com/watch?v=$videoId",
             timeoutMs = 8_500L,
         )
-        if (musicOutcome is WebStreamOutcome.Success || musicOutcome is WebStreamOutcome.LoginRequired) {
+        if (musicOutcome is WebStreamOutcome.Success) {
             return@withLock musicOutcome
         }
 
-        activeOrigin = "https://m.youtube.com"
-        loadAndCapture(
-            url = "https://m.youtube.com/watch?v=$videoId",
-            timeoutMs = 8_500L,
-        )
+        if (musicOutcome is WebStreamOutcome.LoginRequired) musicOutcome else mobileOutcome
+    }
+
+    private suspend fun syncSavedCookiesIfMissing() = withContext(Dispatchers.Main) {
+        val saved = authStore?.state?.value?.cookie.orEmpty()
+        if (saved.isBlank()) return@withContext
+        runCatching {
+            val cm = CookieManager.getInstance()
+            val existing = cm.getCookie("https://music.youtube.com").orEmpty()
+            if (extractSapisid(existing) == null) {
+                saved.split(";").forEach { rawCookie ->
+                    val trimmed = rawCookie.trim()
+                    if (trimmed.contains("=")) {
+                        cm.setCookie("https://music.youtube.com", trimmed)
+                        cm.setCookie("https://www.youtube.com", trimmed)
+                        cm.setCookie("https://m.youtube.com", trimmed)
+                    }
+                }
+                cm.flush()
+            }
+        }
     }
 
     private suspend fun loadAndCapture(url: String, timeoutMs: Long): WebStreamOutcome {
@@ -128,10 +160,49 @@ class WebViewStreamResolver(
             fun onLoginRequired(reason: String) {
                 activeDeferred?.complete(WebStreamOutcome.LoginRequired(reason))
             }
+
+            @JavascriptInterface
+            fun onDirectMediaUrl(mediaUrl: String) {
+                if (!mediaUrl.startsWith("https://")) return
+                val isHls = mediaUrl.contains(".m3u8", ignoreCase = true) ||
+                    mediaUrl.contains("manifest.googlevideo.com", ignoreCase = true)
+                val cleaned = if (isHls) mediaUrl else stripStreamingChunkParams(mediaUrl)
+                val headers = buildStreamHeaders()
+                if (verifyCandidateUrl(cleaned, headers, isHls = isHls)) {
+                    activeDeferred?.complete(
+                        WebStreamOutcome.Success(
+                            ResolvedStream(
+                                url = cleaned,
+                                userAgent = resolvedUserAgent,
+                                isHls = isHls,
+                                clientName = if (isHls) "WEB_HLS" else "WEB_PLAYER",
+                                headers = headers,
+                            ),
+                        ),
+                    )
+                }
+            }
         }
         wv.addJavascriptInterface(bridge, "AsukaStreamBridge")
 
         wv.webViewClient = object : WebViewClient() {
+            override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                if (url == null || url == "about:blank") return
+                // Disable MediaSource so YouTube mobile falls back to direct progressive/HLS URLs
+                // instead of POST SABR chunks.
+                view?.evaluateJavascript(
+                    """
+                    (function() {
+                        try {
+                            Object.defineProperty(window, 'MediaSource', { value: undefined, configurable: true });
+                            Object.defineProperty(window, 'ManagedMediaSource', { value: undefined, configurable: true });
+                        } catch (e) {}
+                    })();
+                    """.trimIndent(),
+                    null,
+                )
+            }
+
             override fun shouldInterceptRequest(
                 view: WebView?,
                 request: WebResourceRequest?,
@@ -197,19 +268,21 @@ class WebViewStreamResolver(
                         """
                         (function() {
                             try {
+                                var btn = document.querySelector('#play-pause-button, tp-yt-paper-icon-button.play-pause-button, button.ytp-play-button, button[aria-label="Play"]');
+                                if (btn) { try { btn.click(); } catch(e) {} }
                                 document.querySelectorAll('audio,video').forEach(function(m) {
                                     m.muted = true;
                                     m.volume = 0;
+                                    var src = m.currentSrc || m.src || '';
+                                    if (src.indexOf('https://') === 0 && src.indexOf('googlevideo.com') !== -1) {
+                                        AsukaStreamBridge.onDirectMediaUrl(src);
+                                    }
                                     if (m.paused) { try { m.play(); } catch(e) {} }
                                 });
                                 var pr = window.ytInitialPlayerResponse;
                                 if (pr && pr.playabilityStatus && pr.playabilityStatus.status === 'LOGIN_REQUIRED') {
                                     AsukaStreamBridge.onLoginRequired(pr.playabilityStatus.reason || 'Sign in to confirm you\u2019re not a bot');
                                     return;
-                                }
-                                var bodyText = (document.body && document.body.innerText) ? document.body.innerText : '';
-                                if (bodyText.indexOf('Sign in to confirm you') !== -1 || bodyText.indexOf('confirm you\u2019re not a bot') !== -1) {
-                                    AsukaStreamBridge.onLoginRequired('Sign in to confirm you\u2019re not a bot');
                                 }
                             } catch (e) {}
                         })();
@@ -231,6 +304,7 @@ class WebViewStreamResolver(
         map["Origin"] = origin
         map["Referer"] = "$origin/"
         val cookie = runCatching { CookieManager.getInstance().getCookie(origin).orEmpty() }.getOrDefault("")
+            .ifBlank { authStore?.currentCookieOrWebView(origin).orEmpty() }
         if (cookie.isNotBlank()) {
             map["Cookie"] = cookie
         }

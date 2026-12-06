@@ -212,49 +212,88 @@ fun RichPlayerSheet(
             .fillMaxSize()
             .background(Color(0xFF0A090E))
             .drawBehind {
+                // Base cover-art vertical gradient: deep rich tone at top, glowing cover color rising from the bottom
+                val bottomTone = lerp(animatedDominant, animatedVibrant, (0.34f + smoothBass * 0.30f).coerceIn(0f, 0.78f))
                 val baseGrad = Brush.verticalGradient(
-                    listOf(
-                        lerp(animatedBackdrop, Color(0xFF0F0D14), 0.25f),
-                        lerp(animatedDominant, Color(0xFF100E15), 0.55f),
-                        Color(0xFF09080C),
+                    colors = listOf(
+                        lerp(animatedBackdrop, Color(0xFF0D0B12), 0.38f),
+                        lerp(animatedDominant, animatedBackdrop, 0.35f).copy(alpha = 0.92f),
+                        bottomTone.copy(alpha = (0.78f + smoothBeat * 0.18f).coerceIn(0f, 0.96f)),
                     ),
                 )
                 drawRect(baseGrad)
 
-                val cx = size.width * 0.5f + cos(auraAngle) * size.width * (if (isRich) 0.18f else 0.08f)
-                val cy = size.height * 0.30f + sin(auraAngle * 0.8f) * size.height * 0.08f
-                val r1 = size.width * (0.72f + if (isRich) smoothBass * 0.34f * intensity + smoothBeat * 0.18f else 0f)
+                // Rising bottom-to-up primary color wave bouncing with bass and beat
+                val surgeRise = (smoothBass * 0.24f + smoothBeat * 0.22f) * intensity
+                val bottomCx = size.width * 0.5f + cos(auraAngle) * size.width * (if (isRich) 0.22f else 0.08f)
+                val bottomCy = size.height * (0.94f - surgeRise.coerceIn(0f, 0.42f))
+                val bottomR = size.width * (0.86f + if (isRich) smoothBass * 0.38f * intensity + smoothBeat * 0.26f else 0f)
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            animatedVibrant.copy(alpha = if (isRich) (0.36f + smoothBass * 0.32f).coerceIn(0f, 0.78f) else 0.26f),
-                            animatedDominant.copy(alpha = 0.16f),
+                            animatedVibrant.copy(
+                                alpha = if (isRich) (0.48f + smoothBass * 0.32f + smoothBeat * 0.16f).coerceIn(0f, 0.92f) else 0.32f,
+                            ),
+                            animatedDominant.copy(alpha = 0.28f),
                             Color.Transparent,
                         ),
-                        center = Offset(cx, cy),
-                        radius = r1.coerceAtLeast(1f),
+                        center = Offset(bottomCx, bottomCy),
+                        radius = bottomR.coerceAtLeast(1f),
                     ),
-                    center = Offset(cx, cy),
-                    radius = r1.coerceAtLeast(1f),
+                    center = Offset(bottomCx, bottomCy),
+                    radius = bottomR.coerceAtLeast(1f),
                 )
 
+                // Secondary bright cover accent crest surging upward from the bottom edge
                 if (isRich) {
-                    val cx2 = size.width * 0.5f - cos(auraAngle * 0.7f) * size.width * 0.24f
-                    val cy2 = size.height * 0.72f - sin(auraAngle) * size.height * 0.09f
-                    val r2 = size.width * (0.58f + smoothBeat * 0.30f * intensity)
+                    val waveCx = size.width * 0.5f - sin(auraAngle * 0.85f) * size.width * 0.24f
+                    val waveCy = size.height * (0.86f - (smoothBeat * 0.34f + smoothBass * 0.16f) * intensity)
+                    val waveR = size.width * (0.68f + smoothBeat * 0.36f * intensity)
                     drawCircle(
                         brush = Brush.radialGradient(
                             colors = listOf(
-                                animatedGlow.copy(alpha = (0.24f + smoothBeat * 0.30f).coerceIn(0f, 0.64f)),
+                                animatedGlow.copy(alpha = (0.32f + smoothBeat * 0.44f).coerceIn(0f, 0.82f)),
+                                animatedVibrant.copy(alpha = (0.18f + smoothBass * 0.22f).coerceIn(0f, 0.50f)),
                                 Color.Transparent,
                             ),
-                            center = Offset(cx2, cy2),
-                            radius = r2.coerceAtLeast(1f),
+                            center = Offset(waveCx, waveCy),
+                            radius = waveR.coerceAtLeast(1f),
                         ),
-                        center = Offset(cx2, cy2),
-                        radius = r2.coerceAtLeast(1f),
+                        center = Offset(waveCx, waveCy),
+                        radius = waveR.coerceAtLeast(1f),
+                    )
+
+                    // Vertical bottom-up energy curtain rising behind controls toward the artwork
+                    val curtainStartY = size.height * (0.42f - (smoothBass * 0.18f + smoothBeat * 0.14f) * intensity).coerceIn(0.08f, 0.50f)
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            colors = listOf(
+                                Color.Transparent,
+                                animatedVibrant.copy(alpha = (0.14f + smoothBass * 0.22f).coerceIn(0f, 0.45f)),
+                                animatedGlow.copy(alpha = (0.26f + smoothBeat * 0.38f).coerceIn(0f, 0.68f)),
+                            ),
+                            startY = curtainStartY,
+                            endY = size.height,
+                        ),
                     )
                 }
+
+                // Soft cover-art ambient glow behind the artwork stage reacting to upward wave
+                val artCx = size.width * 0.5f + cos(auraAngle * 0.6f) * size.width * 0.10f
+                val artCy = size.height * 0.33f - (if (isRich) smoothBeat * size.height * 0.03f * intensity else 0f)
+                val artR = size.width * (0.62f + if (isRich) smoothBass * 0.26f * intensity else 0f)
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            animatedVibrant.copy(alpha = if (isRich) (0.26f + smoothBass * 0.26f).coerceIn(0f, 0.62f) else 0.18f),
+                            Color.Transparent,
+                        ),
+                        center = Offset(artCx, artCy),
+                        radius = artR.coerceAtLeast(1f),
+                    ),
+                    center = Offset(artCx, artCy),
+                    radius = artR.coerceAtLeast(1f),
+                )
             }
             .windowInsetsPadding(WindowInsets.statusBars)
             .windowInsetsPadding(WindowInsets.navigationBars)

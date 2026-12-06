@@ -6,6 +6,7 @@ import com.metrolist.android.data.PoTokenProvider
 import com.metrolist.android.data.SettingsRepository
 import com.metrolist.android.data.WebViewStreamResolver
 import com.metrolist.android.data.YouTubeAuthStore
+import com.metrolist.android.data.YouTubeCipherSolver
 import com.metrolist.android.data.YouTubeMusicClient
 import com.metrolist.android.playback.BassReactiveAudioProcessor
 import com.metrolist.android.playback.PlayerController
@@ -21,6 +22,8 @@ class MetrolistApplication : Application() {
     lateinit var youtubeAuthStore: YouTubeAuthStore
         private set
     lateinit var poTokenProvider: PoTokenProvider
+        private set
+    lateinit var cipherSolver: YouTubeCipherSolver
         private set
     lateinit var webStreamResolver: WebViewStreamResolver
         private set
@@ -40,14 +43,24 @@ class MetrolistApplication : Application() {
             .connectTimeout(12, TimeUnit.SECONDS)
             .readTimeout(15, TimeUnit.SECONDS)
             .build()
+        val sharedJson = Json { ignoreUnknownKeys = true }
         poTokenProvider = PoTokenProvider(
             context = this,
             httpClient = sharedHttp,
-            json = Json { ignoreUnknownKeys = true },
+            json = sharedJson,
         )
-        webStreamResolver = WebViewStreamResolver(this)
+        cipherSolver = YouTubeCipherSolver(
+            context = this,
+            httpClient = sharedHttp,
+            json = sharedJson,
+        )
+        webStreamResolver = WebViewStreamResolver(
+            context = this,
+            authStore = youtubeAuthStore,
+        )
         youtubeMusicClient = YouTubeMusicClient(
             poTokenProvider = poTokenProvider,
+            cipherSolver = cipherSolver,
             webStreamResolver = webStreamResolver,
             authStore = youtubeAuthStore,
         )

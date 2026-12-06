@@ -89,6 +89,10 @@
     <string name="playlist_empty_songs">No tracks yet. Tap Add Songs to curate your mix.</string>
     <string name="yt_select_google_account">Select Google Account</string>
     <string name="yt_select_account_sub">Choose an account signed in on this device to connect YouTube Music seamlessly.</string>
+    <string name="yt_choose_account_heading">Choose an account</string>
+    <string name="yt_continue_to_app">to continue to %1$s</string>
+    <string name="yt_add_another_account">Add another account</string>
+    <string name="yt_google_consent_note">To continue, Google will verify your selected account for YouTube Music playback and library access in %1$s.</string>
     <string name="yt_switch_account">Switch</string>
     <string name="yt_use_browser_chooser">Open Google Account Chooser</string>
     <string name="artist_about">About</string>

@@ -55,6 +55,7 @@ private data class PlayerClientSpec(
     val userAgent: String,
     val origin: String = "https://www.youtube.com",
     val supportsCookies: Boolean = false,
+    val requiresSts: Boolean = false,
     val deviceMake: String? = null,
     val deviceModel: String? = null,
     val osName: String? = null,
@@ -64,6 +65,7 @@ private data class PlayerClientSpec(
 
 class YouTubeMusicClient(
     private val poTokenProvider: PoTokenProvider? = null,
+    private val cipherSolver: YouTubeCipherSolver? = null,
     private val webStreamResolver: WebViewStreamResolver? = null,
     private val authStore: YouTubeAuthStore? = null,
 ) {
@@ -87,6 +89,9 @@ class YouTubeMusicClient(
 
     @Volatile
     private var cachedVisitorData: String = ""
+
+    @Volatile
+    private var cachedBaseJsUrl: String = ""
 
     private fun currentLocale(): Pair<String, String> {
         val locale = Locale.getDefault()
@@ -145,7 +150,7 @@ class YouTubeMusicClient(
     }
 
     private suspend fun ensureSessionContext() = withContext(Dispatchers.IO) {
-        if (cachedApiKey.isNotBlank() && cachedVisitorData.isNotBlank()) return@withContext
+        if (cachedApiKey.isNotBlank() && cachedVisitorData.isNotBlank() && cachedBaseJsUrl.isNotBlank()) return@withContext
         runCatching {
             val req = Request.Builder()
                 .url("https://music.youtube.com/")
@@ -166,6 +171,15 @@ class YouTubeMusicClient(
                     Regex("\"VISITOR_DATA\"\\s*:\\s*\"([^\"]+)\"").find(html)?.groupValues?.getOrNull(1)
                         ?.let { cachedVisitorData = it }
                 }
+                if (cachedBaseJsUrl.isBlank()) {
+                    Regex("""(/s/player/[a-zA-Z0-9_-]+/[^"']+/base\.js)""").find(html)?.groupValues?.getOrNull(1)
+                        ?.let { cachedBaseJsUrl = "https://music.youtube.com$it" }
+                }
+            }
+        }
+        if (cipherSolver != null) {
+            prewarmScope.launch {
+                cipherSolver.prewarm(cachedBaseJsUrl.ifBlank { null })
             }
         }
         if (poTokenProvider != null && cachedApiKey.isNotBlank()) {
@@ -273,7 +287,19 @@ class YouTubeMusicClient(
         ensureSessionContext()
 
         val apiKeyParam = if (cachedApiKey.isNotBlank()) "key=$cachedApiKey&" else ""
-        val isSignedIn = extractSapisid(activeAuthCookies("https://music.youtube.com")) != null
+        val isSignedIn = extractSapisid(activeAuthCookies("https://music.youtube.com")) != null ||
+            extractSapisid(activeAuthCookies("https://www.youtube.com")) != null
+
+        val webRemixClient = PlayerClientSpec(
+            name = "WEB_REMIX",
+            version = "1.20250401.01.00",
+            clientId = "67",
+            endpoint = "https://music.youtube.com/youtubei/v1/player?${apiKeyParam}prettyPrint=false",
+            userAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36",
+            origin = "https://music.youtube.com",
+            supportsCookies = true,
+            requiresSts = true,
+        )
 
         val nativeClients = listOf(
             PlayerClientSpec(
@@ -327,6 +353,26 @@ class YouTubeMusicClient(
 
         val webClients = listOf(
             PlayerClientSpec(
+                name = "WEB",
+                version = "2.20250401.01.00",
+                clientId = "1",
+                endpoint = "https://www.youtube.com/youtubei/v1/player?${apiKeyParam}prettyPrint=false",
+                userAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36",
+                origin = "https://www.youtube.com",
+                supportsCookies = true,
+                requiresSts = true,
+            ),
+            PlayerClientSpec(
+                name = "TVHTML5_SIMPLY",
+                version = "1.0",
+                clientId = "75",
+                endpoint = "https://www.youtube.com/youtubei/v1/player?${apiKeyParam}prettyPrint=false",
+                userAgent = "Mozilla/5.0 (ChromiumStylePlatform) Cobalt/Version",
+                origin = "https://www.youtube.com",
+                supportsCookies = true,
+                requiresSts = true,
+            ),
+            PlayerClientSpec(
                 name = "MWEB",
                 version = "2.20250401.01.00",
                 clientId = "2",
@@ -335,23 +381,20 @@ class YouTubeMusicClient(
                 origin = "https://m.youtube.com",
                 supportsCookies = true,
             ),
-            PlayerClientSpec(
-                name = "TVHTML5",
-                version = "7.20250401.00.00",
-                clientId = "7",
-                endpoint = "https://www.youtube.com/youtubei/v1/player?${apiKeyParam}prettyPrint=false",
-                userAgent = "Mozilla/5.0 (ChromiumStylePlatform) Cobalt/Version",
-                origin = "https://www.youtube.com",
-                supportsCookies = true,
-            ),
         )
 
         val unverifiedFallback = mutableListOf<ResolvedStream>()
         var lastReason: String? = null
         var sawLoginRequired = false
 
-        // Pass 1: Direct InnerTube clients (never let unverified 403/404 URLs skip Pass 2/3)
-        val pass1Clients = if (isSignedIn) nativeClients + webClients else nativeClients
+        // Pass 1: Direct InnerTube clients.
+        // When signed in, prioritize cookie-authenticated WEB_REMIX (+ signatureCipher/n-param solver)
+        // so bot-blocked IPs succeed immediately on the first player request.
+        val pass1Clients = if (isSignedIn) {
+            listOf(webRemixClient) + nativeClients + webClients
+        } else {
+            nativeClients + listOf(webRemixClient) + webClients.take(2)
+        }
         for (spec in pass1Clients) {
             val (streams, reason, loginReq) = queryPlayerClient(spec, videoId, poToken = null)
             if (streams.isNotEmpty()) {
@@ -388,7 +431,12 @@ class YouTubeMusicClient(
             }
 
             if (!contentPoToken.isNullOrBlank()) {
-                for (spec in (nativeClients + webClients)) {
+                val pass2Clients = if (isSignedIn) {
+                    listOf(webRemixClient) + webClients + nativeClients
+                } else {
+                    nativeClients + listOf(webRemixClient) + webClients
+                }
+                for (spec in pass2Clients) {
                     val (streams, reason, loginReq) = queryPlayerClient(
                         spec = spec,
                         videoId = videoId,
@@ -454,152 +502,217 @@ class YouTubeMusicClient(
         }
     }
 
+    private fun extractCipherInput(fmt: JsonObject): CipherInput? {
+        val directUrl = fmt["url"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+        if (directUrl != null) {
+            return CipherInput(url = directUrl)
+        }
+        val cipherRaw = (fmt["signatureCipher"] ?: fmt["cipher"])?.jsonPrimitive?.contentOrNull
+            ?.takeIf { it.isNotBlank() } ?: return null
+        var rawUrl = ""
+        var sp = "sig"
+        var s = ""
+        cipherRaw.split("&").forEach { part ->
+            val eq = part.indexOf('=')
+            if (eq > 0) {
+                val key = part.substring(0, eq)
+                val value = android.net.Uri.decode(part.substring(eq + 1))
+                when (key) {
+                    "url" -> rawUrl = value
+                    "sp" -> if (value.isNotBlank()) sp = value
+                    "s" -> s = value
+                }
+            }
+        }
+        if (rawUrl.isBlank() || s.isBlank()) return null
+        return CipherInput(url = rawUrl, sp = sp, s = s)
+    }
+
     private suspend fun queryPlayerClient(
         spec: PlayerClientSpec,
         videoId: String,
         poToken: String?,
         sessionPoToken: String? = null,
-    ): Triple<List<ResolvedStream>, String?, Boolean> = withContext(Dispatchers.IO) {
-        val (hl, gl) = currentLocale()
-        val visitor = effectiveVisitorData()
-        val payload = buildJsonObject {
-            putJsonObject("context") {
-                putJsonObject("client") {
-                    put("clientName", spec.name)
-                    put("clientVersion", spec.version)
-                    put("hl", hl)
-                    put("gl", gl)
-                    if (visitor.isNotBlank()) put("visitorData", visitor)
-                    spec.deviceMake?.let { put("deviceMake", it) }
-                    spec.deviceModel?.let { put("deviceModel", it) }
-                    spec.osName?.let { put("osName", it) }
-                    spec.osVersion?.let { put("osVersion", it) }
-                    spec.androidSdkVersion?.let { put("androidSdkVersion", it) }
-                }
-            }
-            put("videoId", videoId)
-            put("cpn", generateCpn())
-            put("contentCheckOk", true)
-            put("racyCheckOk", true)
-            if (!poToken.isNullOrBlank()) {
-                putJsonObject("serviceIntegrityDimensions") {
-                    put("poToken", poToken)
-                }
-            }
+    ): Triple<List<ResolvedStream>, String?, Boolean> {
+        val sts = if (spec.requiresSts) {
+            cipherSolver?.getSignatureTimestamp(cachedBaseJsUrl.ifBlank { null })
+        } else {
+            null
         }
-
-        val streamHeaders = buildMap {
-            put("User-Agent", spec.userAgent)
-            if (spec.supportsCookies) {
-                put("Origin", spec.origin)
-                put("Referer", "${spec.origin}/")
-                val cookie = activeAuthCookies(spec.origin)
-                if (cookie.isNotBlank()) put("Cookie", cookie)
+        return withContext(Dispatchers.IO) {
+            val (hl, gl) = currentLocale()
+            val visitor = effectiveVisitorData()
+            val payload = buildJsonObject {
+                putJsonObject("context") {
+                    putJsonObject("client") {
+                        put("clientName", spec.name)
+                        put("clientVersion", spec.version)
+                        put("hl", hl)
+                        put("gl", gl)
+                        if (visitor.isNotBlank()) put("visitorData", visitor)
+                        spec.deviceMake?.let { put("deviceMake", it) }
+                        spec.deviceModel?.let { put("deviceModel", it) }
+                        spec.osName?.let { put("osName", it) }
+                        spec.osVersion?.let { put("osVersion", it) }
+                        spec.androidSdkVersion?.let { put("androidSdkVersion", it) }
+                    }
+                }
+                put("videoId", videoId)
+                put("cpn", generateCpn())
+                put("contentCheckOk", true)
+                put("racyCheckOk", true)
+                if (spec.requiresSts) {
+                    putJsonObject("playbackContext") {
+                        putJsonObject("contentPlaybackContext") {
+                            put("html5Preference", "HTML5_PREF_WANTS")
+                            if (sts != null) {
+                                put("signatureTimestamp", sts)
+                            }
+                        }
+                    }
+                }
+                if (!poToken.isNullOrBlank()) {
+                    putJsonObject("serviceIntegrityDimensions") {
+                        put("poToken", poToken)
+                    }
+                }
             }
-        }
 
-        try {
-            val req = Request.Builder()
-                .url(spec.endpoint)
-                .post(payload.toString().toRequestBody(jsonMediaType))
-                .header("Content-Type", "application/json")
-                .header("User-Agent", spec.userAgent)
-                .header("X-YouTube-Client-Name", spec.clientId)
-                .header("X-YouTube-Client-Version", spec.version)
-                .apply {
-                    if (spec.supportsCookies) {
-                        header("Origin", spec.origin)
-                        header("Referer", "${spec.origin}/")
-                    }
+            val streamHeaders = buildMap {
+                put("User-Agent", spec.userAgent)
+                if (spec.supportsCookies) {
+                    put("Origin", spec.origin)
+                    put("Referer", "${spec.origin}/")
+                    val cookie = activeAuthCookies(spec.origin)
+                    if (cookie.isNotBlank()) put("Cookie", cookie)
                 }
-                .applyYouTubeAuthHeaders(origin = spec.origin, useCookies = spec.supportsCookies)
-                .build()
+            }
 
-            client.newCall(req).execute().use { resp ->
-                val raw = resp.body?.string().orEmpty()
-                if (!resp.isSuccessful) {
-                    return@withContext Triple(emptyList(), "Player HTTP ${resp.code}", false)
-                }
-                val root = json.parseToJsonElement(raw).jsonObject
-                val playability = root["playabilityStatus"]?.jsonObject
-                val status = playability?.get("status")?.jsonPrimitive?.contentOrNull.orEmpty()
-                val reason = playability?.get("reason")?.jsonPrimitive?.contentOrNull
-                val loginReq = status.equals("LOGIN_REQUIRED", ignoreCase = true) || isBotVerificationMessage(reason)
-
-                val streamingData = root["streamingData"]?.jsonObject
-                    ?: return@withContext Triple(emptyList(), reason ?: status.ifBlank { null }, loginReq)
-
-                val adaptive = streamingData["adaptiveFormats"]?.jsonArray.orEmpty()
-                val muxed = streamingData["formats"]?.jsonArray.orEmpty()
-
-                fun attachPot(url: String): String {
-                    val pot = sessionPoToken?.takeIf { it.isNotBlank() } ?: poToken?.takeIf { it.isNotBlank() }
-                    return if (pot != null && !url.contains("pot=")) {
-                        val sep = if (url.contains("?")) "&" else "?"
-                        "$url${sep}pot=${URLEncoder.encode(pot, "UTF-8")}"
-                    } else {
-                        url
+            try {
+                val req = Request.Builder()
+                    .url(spec.endpoint)
+                    .post(payload.toString().toRequestBody(jsonMediaType))
+                    .header("Content-Type", "application/json")
+                    .header("User-Agent", spec.userAgent)
+                    .header("X-YouTube-Client-Name", spec.clientId)
+                    .header("X-YouTube-Client-Version", spec.version)
+                    .apply {
+                        if (spec.supportsCookies) {
+                            header("Origin", spec.origin)
+                            header("Referer", "${spec.origin}/")
+                        }
                     }
-                }
+                    .applyYouTubeAuthHeaders(origin = spec.origin, useCookies = spec.supportsCookies)
+                    .build()
 
-                val audioStreams = adaptive.mapNotNull { it as? JsonObject }
-                    .filter { fmt ->
-                        val mime = fmt["mimeType"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                        mime.startsWith("audio/") && !fmt["url"]?.jsonPrimitive?.contentOrNull.isNullOrBlank()
+                client.newCall(req).execute().use { resp ->
+                    val raw = resp.body?.string().orEmpty()
+                    if (!resp.isSuccessful) {
+                        return@withContext Triple(emptyList(), "Player HTTP ${resp.code}", false)
                     }
-                    .sortedByDescending { fmt ->
-                        val mime = fmt["mimeType"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                        val bitrate = fmt["bitrate"]?.jsonPrimitive?.intOrNull ?: 0
-                        val codecBonus = if (mime.contains("mp4a")) 500_000 else 0
-                        bitrate + codecBonus
-                    }
-                    .mapNotNull { fmt ->
-                        fmt["url"]?.jsonPrimitive?.contentOrNull?.let { url ->
-                            ResolvedStream(
-                                url = attachPot(url),
-                                userAgent = spec.userAgent,
-                                isHls = false,
-                                clientName = spec.name,
-                                headers = streamHeaders,
-                            )
+                    val root = json.parseToJsonElement(raw).jsonObject
+                    val playability = root["playabilityStatus"]?.jsonObject
+                    val status = playability?.get("status")?.jsonPrimitive?.contentOrNull.orEmpty()
+                    val reason = playability?.get("reason")?.jsonPrimitive?.contentOrNull
+                    val loginReq = status.equals("LOGIN_REQUIRED", ignoreCase = true) || isBotVerificationMessage(reason)
+
+                    val streamingData = root["streamingData"]?.jsonObject
+                        ?: return@withContext Triple(emptyList(), reason ?: status.ifBlank { null }, loginReq)
+
+                    val adaptive = streamingData["adaptiveFormats"]?.jsonArray.orEmpty()
+                    val muxed = streamingData["formats"]?.jsonArray.orEmpty()
+
+                    fun attachPot(url: String): String {
+                        val pot = sessionPoToken?.takeIf { it.isNotBlank() } ?: poToken?.takeIf { it.isNotBlank() }
+                        return if (pot != null && !url.contains("pot=")) {
+                            val sep = if (url.contains("?")) "&" else "?"
+                            "$url${sep}pot=${URLEncoder.encode(pot, "UTF-8")}"
+                        } else {
+                            url
                         }
                     }
 
-                val muxedStreams = muxed.mapNotNull { it as? JsonObject }
-                    .mapNotNull { fmt ->
-                        fmt["url"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }?.let { url ->
-                            ResolvedStream(
-                                url = attachPot(url),
-                                userAgent = spec.userAgent,
-                                isHls = false,
-                                clientName = spec.name,
-                                headers = streamHeaders,
-                            )
+                    val audioCandidates = adaptive.mapNotNull { it as? JsonObject }
+                        .mapNotNull { fmt ->
+                            val mime = fmt["mimeType"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                            if (!mime.startsWith("audio/")) return@mapNotNull null
+                            val cipher = extractCipherInput(fmt) ?: return@mapNotNull null
+                            val bitrate = fmt["bitrate"]?.jsonPrimitive?.intOrNull ?: 0
+                            val codecBonus = if (mime.contains("mp4a")) 500_000 else 0
+                            (bitrate + codecBonus) to cipher
                         }
-                    }
+                        .sortedByDescending { it.first }
+                        .map { it.second }
+                        .take(6)
 
-                val hlsStream = streamingData["hlsManifestUrl"]?.jsonPrimitive?.contentOrNull
-                    ?.takeIf { it.isNotBlank() }
-                    ?.let { url ->
-                        ResolvedStream(
-                            url = url,
-                            userAgent = spec.userAgent,
-                            isHls = true,
-                            clientName = spec.name,
-                            headers = streamHeaders,
+                    val muxedCandidates = muxed.mapNotNull { it as? JsonObject }
+                        .mapNotNull { extractCipherInput(it) }
+                        .take(2)
+
+                    val combinedCiphers = audioCandidates + muxedCandidates
+                    val resolvedUrls: List<String?> = if (
+                        combinedCiphers.isNotEmpty() &&
+                        (spec.requiresSts || combinedCiphers.any { it.s.isNotBlank() })
+                    ) {
+                        val deciphered = cipherSolver?.decipherUrls(
+                            combinedCiphers,
+                            cachedBaseJsUrl.ifBlank { null },
                         )
+                        combinedCiphers.indices.map { idx ->
+                            deciphered?.getOrNull(idx)
+                                ?: combinedCiphers[idx].takeIf { it.s.isBlank() }?.url
+                        }
+                    } else {
+                        combinedCiphers.map { if (it.s.isBlank()) it.url else null }
                     }
 
-                val all = buildList {
-                    addAll(audioStreams.take(4))
-                    if (hlsStream != null) add(hlsStream)
-                    addAll(audioStreams.drop(4).take(2))
-                    addAll(muxedStreams.take(2))
+                    val audioCount = audioCandidates.size
+                    val audioStreams = resolvedUrls.take(audioCount).mapNotNull { finalUrl ->
+                        finalUrl?.takeIf { it.startsWith("https://") }?.let { url ->
+                            ResolvedStream(
+                                url = attachPot(url),
+                                userAgent = spec.userAgent,
+                                isHls = false,
+                                clientName = spec.name,
+                                headers = streamHeaders,
+                            )
+                        }
+                    }
+                    val muxedStreams = resolvedUrls.drop(audioCount).mapNotNull { finalUrl ->
+                        finalUrl?.takeIf { it.startsWith("https://") }?.let { url ->
+                            ResolvedStream(
+                                url = attachPot(url),
+                                userAgent = spec.userAgent,
+                                isHls = false,
+                                clientName = spec.name,
+                                headers = streamHeaders,
+                            )
+                        }
+                    }
+
+                    val hlsStream = streamingData["hlsManifestUrl"]?.jsonPrimitive?.contentOrNull
+                        ?.takeIf { it.isNotBlank() }
+                        ?.let { url ->
+                            ResolvedStream(
+                                url = url,
+                                userAgent = spec.userAgent,
+                                isHls = true,
+                                clientName = spec.name,
+                                headers = streamHeaders,
+                            )
+                        }
+
+                    val all = buildList {
+                        addAll(audioStreams.take(4))
+                        if (hlsStream != null) add(hlsStream)
+                        addAll(audioStreams.drop(4).take(2))
+                        addAll(muxedStreams.take(2))
+                    }
+                    Triple(all, reason, loginReq)
                 }
-                Triple(all, reason, loginReq)
+            } catch (t: Throwable) {
+                Triple(emptyList(), t.localizedMessage, false)
             }
-        } catch (t: Throwable) {
-            Triple(emptyList(), t.localizedMessage, false)
         }
     }
 
