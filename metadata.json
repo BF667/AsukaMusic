@@ -1,0 +1,6 @@
+{
+  "name": "AsukaMusic",
+  "description": "AsukaMusic — A customizable Material 3 YouTube Music client fork featuring a bass-reactive bouncy Rich Player, Audio FX presets, synced lyrics, and local library management.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
