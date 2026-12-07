@@ -17,6 +17,7 @@ import com.metrolist.android.model.HomeFeed
 import com.metrolist.android.model.MusicCollection
 import com.metrolist.android.model.SearchResults
 import com.metrolist.android.model.Song
+import com.metrolist.android.recognition.RecognitionStatus
 import com.metrolist.android.playback.PlaybackUiState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -477,31 +478,30 @@ class AsukaViewModel(application: Application) : AndroidViewModel(application) {
     fun startRecognition() {
         recognitionJob?.cancel()
         recognitionJob = viewModelScope.launch {
-            val status = com.metrolist.android.recognition.RecognitionStatus
-            _recognition.value = status.Listening
+            _recognition.value = RecognitionStatus.Listening
             try {
                 val pcm = com.metrolist.android.recognition.RecognitionRecorder.record()
-                _recognition.value = status.Processing
+                _recognition.value = RecognitionStatus.Processing
                 shazam.recognize(pcm)
-                    .onSuccess { _recognition.value = status.Success(it) }
+                    .onSuccess { _recognition.value = RecognitionStatus.Success(it) }
                     .onFailure {
                         _recognition.value = if (it is com.metrolist.android.recognition.NoRecognitionMatchException) {
-                            status.NoMatch(it.message ?: "No match found")
+                            RecognitionStatus.NoMatch(it.message ?: "No match found")
                         } else {
-                            status.Error(it.localizedMessage ?: "Recognition failed")
+                            RecognitionStatus.Error(it.localizedMessage ?: "Recognition failed")
                         }
                     }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _recognition.value = status.Error(e.localizedMessage ?: "Recognition failed")
+                _recognition.value = RecognitionStatus.Error(e.localizedMessage ?: "Recognition failed")
             }
         }
     }
 
     fun dismissRecognition() {
         recognitionJob?.cancel()
-        _recognition.value = com.metrolist.android.recognition.RecognitionStatus.Idle
+        _recognition.value = RecognitionStatus.Idle
     }
 
     /** Finds the recognized track on YouTube Music and plays it. */
@@ -517,10 +517,10 @@ class AsukaViewModel(application: Application) : AndroidViewModel(application) {
                     playSong(best, found.songs)
                     dismissRecognition()
                 } else {
-                    _recognition.value = com.metrolist.android.recognition.RecognitionStatus.Error("Couldn't find this track to play")
+                    _recognition.value = RecognitionStatus.Error("Couldn't find this track to play")
                 }
             }.onFailure {
-                _recognition.value = com.metrolist.android.recognition.RecognitionStatus.Error(it.localizedMessage ?: "Search failed")
+                _recognition.value = RecognitionStatus.Error(it.localizedMessage ?: "Search failed")
             }
         }
     }
