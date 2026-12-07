@@ -70,7 +70,7 @@ fun MiniPlayerBar(
     modifier: Modifier = Modifier,
 ) {
     val song = playbackState.currentSong ?: return
-    val artColors = rememberArtworkColors(song.thumbnailUrl)
+    val artColors = rememberArtworkColors(song.artworkUrl)
     val richEnabled = preferences.richPlayerEnabled
     val isActivePlaying = playbackState.isPlaying
     val intensity = preferences.bassBounceIntensity
@@ -265,7 +265,8 @@ fun MiniPlayerBar(
                     .padding(start = 10.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
             ) {
                 TrackArtwork(
-                    url = song.thumbnailUrl,
+                    url = song.artworkUrl,
+                    fallbackUrl = song.videoFallbackArtUrl,
                     contentDescription = song.title,
                     size = 42.dp,
                     cornerRadius = 8.dp,

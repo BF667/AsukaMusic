@@ -74,6 +74,7 @@ import com.metrolist.android.model.Song
 import com.metrolist.android.ui.components.MiniPlayerBar
 import com.metrolist.android.ui.components.RichPlayerSheet
 import com.metrolist.android.ui.components.SongActionsSheet
+import com.metrolist.android.ui.components.RecognitionDialog
 import com.metrolist.android.ui.components.YouTubeLoginDialog
 import com.metrolist.android.ui.screens.CollectionDetailScreen
 import com.metrolist.android.ui.screens.CustomizeScreen
@@ -111,6 +112,9 @@ class MainActivity : ComponentActivity() {
             val homeState by vm.homeState.collectAsStateWithLifecycle()
             val searchState by vm.searchState.collectAsStateWithLifecycle()
             val collectionState by vm.collectionState.collectAsStateWithLifecycle()
+            val lastFmStatus by vm.lastFmStatus.collectAsStateWithLifecycle()
+            val recognitionStatus by vm.recognition.collectAsStateWithLifecycle()
+            val canvasUrl by vm.canvasUrl.collectAsStateWithLifecycle()
             val bassEnergy by vm.bassEnergy.collectAsStateWithLifecycle()
             val beatPulse by vm.beatPulse.collectAsStateWithLifecycle()
             val spectrumBands by vm.spectrumBands.collectAsStateWithLifecycle()
@@ -119,6 +123,23 @@ class MainActivity : ComponentActivity() {
             var playerExpanded by rememberSaveable { mutableStateOf(false) }
             var showYouTubeLogin by remember { mutableStateOf(false) }
             var menuSong by remember { mutableStateOf<Song?>(null) }
+
+            val micPermissionLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.RequestPermission(),
+            ) { granted ->
+                if (granted) {
+                    vm.startRecognition()
+                } else {
+                    Toast.makeText(hostContext, "Microphone permission is needed to recognize music", Toast.LENGTH_SHORT).show()
+                }
+            }
+            val startRecognition = {
+                val hasMic = androidx.core.content.ContextCompat.checkSelfPermission(
+                    hostContext,
+                    android.Manifest.permission.RECORD_AUDIO,
+                ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                if (hasMic) vm.startRecognition() else micPermissionLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
+            }
 
             val localAudioPicker = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.OpenDocument(),
@@ -281,6 +302,7 @@ class MainActivity : ComponentActivity() {
                                             onPlaySong = vm::playSong,
                                             onOpenCollection = vm::openCollection,
                                             onSongMore = { menuSong = it },
+                                            onRecognizeMusic = startRecognition,
                                         )
                                     }
 
@@ -330,6 +352,13 @@ class MainActivity : ComponentActivity() {
                                             onSetMiniPlayerStyle = vm::setMiniPlayerStyle,
                                             onSetNavBarStyle = vm::setNavBarStyle,
                                             onSetCompactDensity = vm::setCompactDensity,
+                                            onSetSkipSilence = vm::setSkipSilence,
+                                            onSetCanvasEnabled = vm::setCanvasEnabled,
+                                            onSetListenBrainzToken = vm::setListenBrainzToken,
+                                            lastFmConfigured = vm.lastFmConfigured,
+                                            lastFmStatus = lastFmStatus,
+                                            onLastFmLogin = vm::lastFmLogin,
+                                            onLastFmLogout = vm::lastFmLogout,
                                             onApplyAudioFx = vm::setAudioFx,
                                         )
                                     }
@@ -365,6 +394,7 @@ class MainActivity : ComponentActivity() {
                             playlists = libraryState.playlists,
                             bassEnergy = bassEnergy,
                             beatPulse = beatPulse,
+                            canvasUrl = canvasUrl,
                             spectrumBands = spectrumBands,
                             onCollapse = { playerExpanded = false },
                             onTogglePlayPause = vm::togglePlayPause,
@@ -426,6 +456,13 @@ class MainActivity : ComponentActivity() {
                             },
                         )
                     }
+
+                    RecognitionDialog(
+                        status = recognitionStatus,
+                        onDismiss = vm::dismissRecognition,
+                        onRetry = startRecognition,
+                        onPlay = vm::playRecognized,
+                    )
 
                     if (showYouTubeLogin) {
                         YouTubeLoginDialog(

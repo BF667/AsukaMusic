@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.NightsStay
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SpatialAudio
 import androidx.compose.material.icons.rounded.Star
@@ -108,6 +109,7 @@ fun SearchScreen(
     onPlaySong: (Song, List<Song>) -> Unit,
     onOpenCollection: (MusicCollection) -> Unit,
     onSongMore: (Song) -> Unit,
+    onRecognizeMusic: () -> Unit,
 ) {
     val focusManager = LocalFocusManager.current
     val likedIds = libraryState.likedSongs.map { it.id }.toSet()
@@ -145,6 +147,10 @@ fun SearchScreen(
                 if (searchState.query.isNotEmpty()) {
                     IconButton(onClick = { onQueryChange("") }) {
                         Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.clear_all))
+                    }
+                } else {
+                    IconButton(onClick = onRecognizeMusic, modifier = Modifier.testTag("button_recognize_music")) {
+                        Icon(Icons.Rounded.Mic, contentDescription = "Recognize music")
                     }
                 }
             },
@@ -212,7 +218,7 @@ fun SearchScreen(
                 searchState.results != null -> {
                     val results = searchState.results
                     item(key = "search_filters") {
-                        val labels = listOf("All", "Songs", "Albums", "Playlists", "Artists")
+                        val labels = listOf("All", "Songs", "Albums", "Playlists", "Artists", "Rare & Videos")
                         LazyRow(
                             contentPadding = PaddingValues(horizontal = 18.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -244,13 +250,18 @@ fun SearchScreen(
                         }
                     }
                     val shownCollections = when (filterIndex) {
-                        1 -> emptyList()
+                        1, 5 -> emptyList()
                         2 -> results.collections.filter { it.type == CollectionType.ALBUM }
                         3 -> results.collections.filter { it.type == CollectionType.PLAYLIST }
                         4 -> results.collections.filter { it.type == CollectionType.ARTIST }
                         else -> results.collections
                     }
-                    val showSongs = filterIndex == 0 || filterIndex == 1
+                    val showSongs = filterIndex == 0 || filterIndex == 1 || filterIndex == 5
+                    val shownSongs = when (filterIndex) {
+                        1 -> results.songs.filterNot { it.isVideo }
+                        5 -> results.songs.filter { it.isVideo }
+                        else -> results.songs
+                    }
                     if (shownCollections.isNotEmpty()) {
                         item(key = "search_collections") {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -274,30 +285,30 @@ fun SearchScreen(
                             }
                         }
                     }
-                    if (showSongs && results.songs.isNotEmpty()) {
+                    if (showSongs && shownSongs.isNotEmpty()) {
                         item(key = "search_songs_header") {
                             Text(
-                                text = "Songs",
+                                text = if (filterIndex == 5) "Rare tracks & uploads" else "Songs",
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp),
                             )
                         }
-                        itemsIndexed(results.songs, key = { _, it -> it.id }) { idx, song ->
+                        itemsIndexed(shownSongs, key = { _, it -> it.id }) { idx, song ->
                             SongRow(
                                 song = song,
                                 isPlaying = playbackState.isPlaying,
                                 isCurrent = playbackState.currentSong?.id == song.id,
                                 isLiked = song.id in likedIds,
                                 compact = preferences.compactDensity,
-                                showDivider = idx < results.songs.lastIndex,
-                                onClick = { onPlaySong(song, results.songs) },
+                                showDivider = idx < shownSongs.lastIndex,
+                                onClick = { onPlaySong(song, shownSongs) },
                                 onMoreClick = { onSongMore(song) },
                                 modifier = Modifier.padding(horizontal = 8.dp),
                             )
                         }
                     }
-                    if ((!showSongs || results.songs.isEmpty()) && shownCollections.isEmpty()) {
+                    if ((!showSongs || shownSongs.isEmpty()) && shownCollections.isEmpty()) {
                         item {
                             Text(
                                 text = "No matches found for \"${searchState.query}\"",

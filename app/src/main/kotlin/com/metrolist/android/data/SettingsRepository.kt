@@ -55,6 +55,11 @@ data class UserPreferences(
     val bassBoostStrength: Float = 0.15f,
     val playbackSpeed: Float = 1.0f,
     val playbackPitch: Float = 1.0f,
+    val skipSilence: Boolean = false,
+    val canvasEnabled: Boolean = true,
+    val listenBrainzToken: String = "",
+    val lastFmSessionKey: String = "",
+    val lastFmUsername: String = "",
 )
 
 class SettingsRepository(private val context: Context) {
@@ -73,6 +78,11 @@ class SettingsRepository(private val context: Context) {
         val BASS_BOOST = floatPreferencesKey("bass_boost")
         val PLAYBACK_SPEED = floatPreferencesKey("playback_speed")
         val PLAYBACK_PITCH = floatPreferencesKey("playback_pitch")
+        val SKIP_SILENCE = booleanPreferencesKey("skip_silence")
+        val CANVAS_ENABLED = booleanPreferencesKey("canvas_enabled")
+        val LISTENBRAINZ_TOKEN = stringPreferencesKey("listenbrainz_token")
+        val LASTFM_SESSION = stringPreferencesKey("lastfm_session")
+        val LASTFM_USER = stringPreferencesKey("lastfm_user")
     }
 
     val preferences: Flow<UserPreferences> = context.settingsDataStore.data.map { prefs ->
@@ -91,6 +101,11 @@ class SettingsRepository(private val context: Context) {
             bassBoostStrength = (prefs[Keys.BASS_BOOST] ?: 0.15f).coerceIn(0f, 1f),
             playbackSpeed = (prefs[Keys.PLAYBACK_SPEED] ?: 1.0f).coerceIn(0.5f, 2.0f),
             playbackPitch = (prefs[Keys.PLAYBACK_PITCH] ?: 1.0f).coerceIn(0.75f, 1.35f),
+            skipSilence = prefs[Keys.SKIP_SILENCE] ?: false,
+            canvasEnabled = prefs[Keys.CANVAS_ENABLED] ?: true,
+            listenBrainzToken = prefs[Keys.LISTENBRAINZ_TOKEN].orEmpty(),
+            lastFmSessionKey = prefs[Keys.LASTFM_SESSION].orEmpty(),
+            lastFmUsername = prefs[Keys.LASTFM_USER].orEmpty(),
         )
     }
 
@@ -144,5 +159,31 @@ class SettingsRepository(private val context: Context) {
             it[Keys.PLAYBACK_SPEED] = speed.coerceIn(0.5f, 2.0f)
             it[Keys.PLAYBACK_PITCH] = pitch.coerceIn(0.75f, 1.35f)
         }
+    }
+
+    suspend fun setSkipSilence(enabled: Boolean) {
+        context.settingsDataStore.edit { it[Keys.SKIP_SILENCE] = enabled }
+    }
+
+    suspend fun setListenBrainzToken(token: String) {
+        context.settingsDataStore.edit { it[Keys.LISTENBRAINZ_TOKEN] = token.trim() }
+    }
+
+    suspend fun setLastFmSession(username: String, sessionKey: String) {
+        context.settingsDataStore.edit {
+            it[Keys.LASTFM_USER] = username
+            it[Keys.LASTFM_SESSION] = sessionKey
+        }
+    }
+
+    suspend fun clearLastFmSession() {
+        context.settingsDataStore.edit {
+            it.remove(Keys.LASTFM_USER)
+            it.remove(Keys.LASTFM_SESSION)
+        }
+    }
+
+    suspend fun setCanvasEnabled(enabled: Boolean) {
+        context.settingsDataStore.edit { it[Keys.CANVAS_ENABLED] = enabled }
     }
 }

@@ -12,6 +12,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.datasource.HttpDataSource
+import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.metrolist.android.data.BotVerificationRequiredException
@@ -94,6 +95,7 @@ class PlayerController(
         streamHeadersByUrl[uri] ?: activeStreamHeaders
 
     private var player: Player? = null
+    private var skipSilenceEnabled = false
     private var controllerStarted = false
     private var resolveJob: Job? = null
     private var lyricsJob: Job? = null
@@ -166,6 +168,7 @@ class PlayerController(
         if (player === p) return
         player = p
         p.playbackParameters = PlaybackParameters(currentSpeed, currentPitch)
+        (p as? ExoPlayer)?.skipSilenceEnabled = skipSilenceEnabled
         p.addListener(
             object : Player.Listener {
                 override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -426,6 +429,12 @@ class PlayerController(
         }
     }
 
+    /** Skips silent stretches (Metrolist "Skip silence"). Needs the service ExoPlayer. */
+    fun setSkipSilence(enabled: Boolean) {
+        skipSilenceEnabled = enabled
+        (player as? ExoPlayer)?.skipSilenceEnabled = enabled
+    }
+
     fun applyAudioFx(bassBoost: Float, speed: Float, pitch: Float) {
         bassProcessor.bassBoostStrength = bassBoost.coerceIn(0f, 1f)
         currentSpeed = speed.coerceIn(0.5f, 2.0f)
@@ -578,7 +587,7 @@ class PlayerController(
             .setTitle(song.title)
             .setArtist(song.artist)
             .setAlbumTitle(song.album)
-            .setArtworkUri(song.thumbnailUrl?.takeIf { it.isNotBlank() }?.let { Uri.parse(it) })
+            .setArtworkUri(song.artworkUrl?.takeIf { it.isNotBlank() }?.let { Uri.parse(it) })
             .build()
 
         val mediaItemBuilder = MediaItem.Builder()

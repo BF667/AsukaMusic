@@ -24,6 +24,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 data class HomeUiState(
@@ -80,6 +85,24 @@ class AsukaViewModel(application: Application) : AndroidViewModel(application) {
 
     private val collectionBackstack = mutableListOf<CollectionDetailState>()
 
+    private val canvasRepo = com.metrolist.android.data.CanvasRepository()
+    private val _canvasUrl = MutableStateFlow<String?>(null)
+    val canvasUrl: StateFlow<String?> = _canvasUrl.asStateFlow()
+
+    private val shazam = com.metrolist.android.recognition.ShazamClient()
+    private var recognitionJob: kotlinx.coroutines.Job? = null
+    private val _recognition = MutableStateFlow<com.metrolist.android.recognition.RecognitionStatus>(
+        com.metrolist.android.recognition.RecognitionStatus.Idle,
+    )
+    val recognition: StateFlow<com.metrolist.android.recognition.RecognitionStatus> = _recognition.asStateFlow()
+
+    private val scrobbler = com.metrolist.android.data.ListenBrainzScrobbler()
+    private val lastFm = com.metrolist.android.data.LastFmClient()
+
+    private val _lastFmStatus = MutableStateFlow<String?>(null)
+    val lastFmStatus: StateFlow<String?> = _lastFmStatus.asStateFlow()
+    val lastFmConfigured: Boolean get() = lastFm.isConfigured
+
     private val _collectionState = MutableStateFlow(CollectionDetailState())
     val collectionState: StateFlow<CollectionDetailState> = _collectionState.asStateFlow()
 
@@ -92,7 +115,19 @@ class AsukaViewModel(application: Application) : AndroidViewModel(application) {
                     speed = prefs.playbackSpeed,
                     pitch = prefs.playbackPitch,
                 )
+                playerController.setSkipSilence(prefs.skipSilence)
             }
+        }
+        startScrobbling()
+        viewModelScope.launch {
+            playerController.state
+                .map { it.currentSong }
+                .distinctUntilChangedBy { it?.id }
+                .combine(preferences.map { it.canvasEnabled }.distinctUntilChanged()) { song, enabled -> song to enabled }
+                .collectLatest { (song, enabled) ->
+                    _canvasUrl.value = null
+                    if (enabled && song != null) _canvasUrl.value = canvasRepo.canvasFor(song)
+                }
         }
     }
 
@@ -261,7 +296,12 @@ class AsukaViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun toggleLike(song: Song) {
-        viewModelScope.launch { libraryRepo.toggleLike(song) }
+        val wasLiked = libraryRepo.isLiked(song.id)
+        viewModelScope.launch {
+            libraryRepo.toggleLike(song)
+            val sk = preferences.value.lastFmSessionKey
+            if (sk.isNotBlank()) lastFm.love(sk, song, love = !wasLiked)
+        }
     }
 
     fun createPlaylist(name: String, initialSong: Song? = null, description: String = "") {
@@ -362,6 +402,127 @@ class AsukaViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setNavBarStyle(style: NavBarStyle) {
         viewModelScope.launch { settingsRepo.setNavBarStyle(style) }
+    }
+
+    fun setCanvasEnabled(enabled: Boolean) {
+        viewModelScope.launch { settingsRepo.setCanvasEnabled(enabled) }
+    }
+
+    fun setSkipSilence(enabled: Boolean) {
+        viewModelScope.launch { settingsRepo.setSkipSilence(enabled) }
+    }
+
+    fun setListenBrainzToken(token: String) {
+        viewModelScope.launch { settingsRepo.setListenBrainzToken(token) }
+    }
+
+    fun lastFmLogin(username: String, password: String) {
+        _lastFmStatus.value = "Signing in…"
+        viewModelScope.launch {
+            lastFm.login(username.trim(), password)
+                .onSuccess {
+                    settingsRepo.setLastFmSession(it.username, it.key)
+                    _lastFmStatus.value = null
+                }
+                .onFailure { _lastFmStatus.value = it.localizedMessage ?: "Last.fm sign-in failed" }
+        }
+    }
+
+    fun lastFmLogout() {
+        _lastFmStatus.value = null
+        viewModelScope.launch { settingsRepo.clearLastFmSession() }
+    }
+
+    /**
+     * Scrobbles to ListenBrainz and Last.fm once a track has actually been listened to for half its
+     * length (capped at 4 minutes, minimum 30 seconds), counting only time spent playing.
+     */
+    private fun startScrobbling() {
+        viewModelScope.launch {
+            var trackId: String? = null
+            var listenedMs = 0L
+            var lbDone = false
+            var fmDone = false
+            var startedAtSeconds = 0L
+            while (true) {
+                kotlinx.coroutines.delay(2_000L)
+                val st = playerController.state.value
+                val song = st.currentSong
+                val prefs = preferences.value
+                val lbToken = prefs.listenBrainzToken
+                val fmKey = prefs.lastFmSessionKey
+                if (song == null || (lbToken.isBlank() && fmKey.isBlank())) continue
+                if (song.id != trackId) {
+                    trackId = song.id
+                    listenedMs = 0L
+                    lbDone = lbToken.isBlank()
+                    fmDone = fmKey.isBlank()
+                    startedAtSeconds = System.currentTimeMillis() / 1000L
+                    if (lbToken.isNotBlank()) scrobbler.playingNow(lbToken, song)
+                    if (fmKey.isNotBlank()) lastFm.updateNowPlaying(fmKey, song)
+                }
+                if (st.isPlaying) listenedMs += 2_000L
+                val durationMs = (song.durationSeconds?.times(1000L)) ?: st.durationMs
+                val threshold = (if (durationMs > 0) durationMs / 2 else 240_000L).coerceIn(30_000L, 240_000L)
+                if (listenedMs >= threshold) {
+                    if (!lbDone) lbDone = scrobbler.listen(lbToken, song, startedAtSeconds)
+                    // Last.fm rejects tracks shorter than 30 seconds, so skip them instead of retrying.
+                    if (!fmDone) fmDone = (durationMs in 1..29_999L) || lastFm.scrobble(fmKey, song, startedAtSeconds)
+                }
+            }
+        }
+    }
+
+    /** Records ~12 s from the mic and asks Shazam. The caller must already hold RECORD_AUDIO. */
+    fun startRecognition() {
+        recognitionJob?.cancel()
+        recognitionJob = viewModelScope.launch {
+            val status = com.metrolist.android.recognition.RecognitionStatus
+            _recognition.value = status.Listening
+            try {
+                val pcm = com.metrolist.android.recognition.RecognitionRecorder.record()
+                _recognition.value = status.Processing
+                shazam.recognize(pcm)
+                    .onSuccess { _recognition.value = status.Success(it) }
+                    .onFailure {
+                        _recognition.value = if (it is com.metrolist.android.recognition.NoRecognitionMatchException) {
+                            status.NoMatch(it.message ?: "No match found")
+                        } else {
+                            status.Error(it.localizedMessage ?: "Recognition failed")
+                        }
+                    }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _recognition.value = status.Error(e.localizedMessage ?: "Recognition failed")
+            }
+        }
+    }
+
+    fun dismissRecognition() {
+        recognitionJob?.cancel()
+        _recognition.value = com.metrolist.android.recognition.RecognitionStatus.Idle
+    }
+
+    /** Finds the recognized track on YouTube Music and plays it. */
+    fun playRecognized(result: com.metrolist.android.recognition.RecognitionResult) {
+        viewModelScope.launch {
+            val query = "${result.title} ${result.artist}"
+            ytClient.search(query).onSuccess { found ->
+                fun String.norm() = lowercase().filter { it.isLetterOrDigit() }
+                val best = found.songs.firstOrNull {
+                    it.title.norm() == result.title.norm() && it.artist.norm().contains(result.artist.norm().take(8))
+                } ?: found.songs.firstOrNull { !it.isVideo } ?: found.songs.firstOrNull()
+                if (best != null) {
+                    playSong(best, found.songs)
+                    dismissRecognition()
+                } else {
+                    _recognition.value = com.metrolist.android.recognition.RecognitionStatus.Error("Couldn't find this track to play")
+                }
+            }.onFailure {
+                _recognition.value = com.metrolist.android.recognition.RecognitionStatus.Error(it.localizedMessage ?: "Search failed")
+            }
+        }
     }
 
     fun setCompactDensity(enabled: Boolean) {

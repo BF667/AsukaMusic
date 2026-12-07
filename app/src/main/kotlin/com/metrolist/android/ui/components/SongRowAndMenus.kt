@@ -85,6 +85,8 @@ fun TrackArtwork(
     url: String?,
     contentDescription: String?,
     modifier: Modifier = Modifier,
+    fallbackUrl: String? = null,
+    overlay: (@Composable androidx.compose.foundation.layout.BoxScope.() -> Unit)? = null,
     size: Dp = 52.dp,
     cornerRadius: Dp = 10.dp,
     isCircle: Boolean = false,
@@ -115,14 +117,19 @@ fun TrackArtwork(
             tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
             modifier = Modifier.size(size * 0.42f),
         )
-        if (!url.isNullOrBlank()) {
+        // Falls back to the video frame when the album thumbnail is missing or fails to load.
+        var failedUrl by remember(url) { mutableStateOf<String?>(null) }
+        val shown = if (failedUrl == url) fallbackUrl else url
+        if (!shown.isNullOrBlank()) {
             AsyncImage(
-                model = url,
+                model = shown,
                 contentDescription = contentDescription,
                 contentScale = ContentScale.Crop,
+                onError = { if (failedUrl == null) failedUrl = url },
                 modifier = Modifier.matchParentSize(),
             )
         }
+        overlay?.invoke(this)
     }
 }
 
@@ -158,7 +165,8 @@ fun SongRow(
         ) {
             Box(contentAlignment = Alignment.Center) {
                 TrackArtwork(
-                    url = song.thumbnailUrl,
+                    url = song.artworkUrl,
+                    fallbackUrl = song.videoFallbackArtUrl,
                     contentDescription = song.title,
                     size = artSize,
                     cornerRadius = 9.dp,
@@ -328,7 +336,8 @@ fun SongActionsSheet(
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
             ) {
                 TrackArtwork(
-                    url = song.thumbnailUrl,
+                    url = song.artworkUrl,
+                    fallbackUrl = song.videoFallbackArtUrl,
                     contentDescription = song.title,
                     size = 56.dp,
                     cornerRadius = 10.dp,

@@ -1,8 +1,21 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.compose.compiler)
     alias(libs.plugins.kotlin.serialization)
 }
+
+val localProps = Properties().apply {
+    val f = rootProject.file("local.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+
+fun secretProp(name: String): String =
+    (providers.gradleProperty(name).orNull
+        ?: System.getenv(name)
+        ?: localProps.getProperty(name)
+        ?: "").replace("\\", "\\\\").replace("\"", "\\\"")
 
 android {
     namespace = "com.metrolist.android"
@@ -16,6 +29,10 @@ android {
         versionName = "14.2.0"
 
         vectorDrawables.useSupportLibrary = true
+
+        // Last.fm credentials come from gradle.properties, local.properties or the environment.
+        buildConfigField("String", "LASTFM_API_KEY", "\"${secretProp("LASTFM_API_KEY")}\"")
+        buildConfigField("String", "LASTFM_SECRET", "\"${secretProp("LASTFM_SECRET")}\"")
     }
 
     signingConfigs {
@@ -82,6 +99,7 @@ dependencies {
     implementation(libs.media3.exoplayer.hls)
     implementation(libs.media3.session)
     implementation(libs.media3.datasource)
+    implementation(libs.media3.ui)
 
     implementation(libs.coil)
     implementation(libs.coil.network.okhttp)

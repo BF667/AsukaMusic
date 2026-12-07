@@ -17,6 +17,14 @@
 
 ## What Makes AsukaMusic Different
 
+### What's New (Metrolist-inspired additions)
+- **Rare tracks:** search also queries YouTube's Videos filter, so uploads, live cuts and remixes missing from Spotify show up under *Rare & Videos*.
+- **Cover art fixes:** album tracks inherit the album cover and the player falls back to the video frame when art is missing or fails to load.
+- **Music recognition (Shazam):** tap the mic in Search to identify a song and play it.
+- **Scrobbling:** ListenBrainz (user token) and Last.fm (add `LASTFM_API_KEY` / `LASTFM_SECRET` to `local.properties`); liked songs are loved on Last.fm.
+- **Skip silence** and an **animated canvas** player layer (plug sources in through `CanvasProvider`).
+- Cancelled requests no longer show "StandaloneCoroutine was cancelled".
+
 ### What's New in 14.2
 - **Share & Start Radio:** Share any track as a YouTube Music link, or start an endless radio from a song in one tap.
 - **Backup & Restore:** Export your likes, playlists, history and stats to a JSON file and restore them on any device.
