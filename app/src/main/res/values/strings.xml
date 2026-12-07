@@ -107,4 +107,6 @@
     <string name="backup_failed">Backup failed</string>
     <string name="restore_done">Library restored</string>
     <string name="restore_failed">Could not read backup file</string>
+    <string name="queue_save">Save as playlist</string>
+    <string name="queue_saved">Queue saved to Library</string>
 </resources>

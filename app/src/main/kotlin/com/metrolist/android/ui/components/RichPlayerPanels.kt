@@ -321,15 +321,35 @@ fun PlayerQueuePanel(
     accentColor: Color,
     onSelect: (Int) -> Unit,
     onRemove: (Int) -> Unit,
+    onSaveQueue: () -> Unit = {},
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
-        Text(
-            text = stringResource(R.string.queue_title),
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold,
-            color = contentColor,
-            modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
-        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(R.string.queue_title),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = contentColor,
+            )
+            if (playbackState.queue.isNotEmpty()) {
+                Text(
+                    text = stringResource(R.string.queue_save),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = accentColor,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .clickable { onSaveQueue() }
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                )
+            }
+        }
         if (playbackState.queue.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(

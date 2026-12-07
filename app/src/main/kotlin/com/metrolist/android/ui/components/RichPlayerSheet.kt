@@ -124,6 +124,7 @@ fun RichPlayerSheet(
     onCreatePlaylistWithSong: (String) -> Unit,
     onOpenUiStudio: () -> Unit,
     onRetryPlayback: () -> Unit,
+    onSaveQueue: () -> Unit = {},
     onOpenYouTubeSignIn: () -> Unit,
 ) {
     val song = playbackState.currentSong ?: return
@@ -455,6 +456,7 @@ fun RichPlayerSheet(
                             accentColor = animatedGlow,
                             onSelect = onSelectQueueIndex,
                             onRemove = onRemoveQueueIndex,
+                            onSaveQueue = onSaveQueue,
                         )
                     }
 

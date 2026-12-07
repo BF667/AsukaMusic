@@ -390,6 +390,12 @@ class MainActivity : ComponentActivity() {
                                 selectedTab = RootTab.CUSTOMIZE
                             },
                             onRetryPlayback = vm::retryCurrentPlayback,
+                            onSaveQueue = {
+                                vm.saveQueueAsPlaylist(
+                                    "Queue • " + java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(java.util.Date()),
+                                )
+                                Toast.makeText(hostContext, R.string.queue_saved, Toast.LENGTH_SHORT).show()
+                            },
                             onOpenYouTubeSignIn = { showYouTubeLogin = true },
                         )
                     }

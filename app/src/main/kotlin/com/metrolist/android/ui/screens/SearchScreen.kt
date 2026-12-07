@@ -15,6 +15,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import com.metrolist.android.model.CollectionType
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -104,6 +111,7 @@ fun SearchScreen(
 ) {
     val focusManager = LocalFocusManager.current
     val likedIds = libraryState.likedSongs.map { it.id }.toSet()
+    var filterIndex by rememberSaveable { mutableIntStateOf(0) }
 
     Column(
         modifier = Modifier
@@ -203,7 +211,47 @@ fun SearchScreen(
 
                 searchState.results != null -> {
                     val results = searchState.results
-                    if (results.collections.isNotEmpty()) {
+                    item(key = "search_filters") {
+                        val labels = listOf("All", "Songs", "Albums", "Playlists", "Artists")
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 18.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            items(labels.size) { i ->
+                                val selected = filterIndex == i
+                                Surface(
+                                    onClick = { filterIndex = i },
+                                    shape = CircleShape,
+                                    color = if (selected) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceContainerHigh
+                                    },
+                                ) {
+                                    Text(
+                                        text = labels[i],
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (selected) {
+                                            MaterialTheme.colorScheme.onPrimary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurface
+                                        },
+                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    val shownCollections = when (filterIndex) {
+                        1 -> emptyList()
+                        2 -> results.collections.filter { it.type == CollectionType.ALBUM }
+                        3 -> results.collections.filter { it.type == CollectionType.PLAYLIST }
+                        4 -> results.collections.filter { it.type == CollectionType.ARTIST }
+                        else -> results.collections
+                    }
+                    val showSongs = filterIndex == 0 || filterIndex == 1
+                    if (shownCollections.isNotEmpty()) {
                         item(key = "search_collections") {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text(
@@ -216,7 +264,7 @@ fun SearchScreen(
                                     contentPadding = PaddingValues(horizontal = 14.dp),
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
-                                    items(results.collections, key = { it.id }) { collection ->
+                                    items(shownCollections, key = { it.id }) { collection ->
                                         CollectionCard(
                                             collection = collection,
                                             onClick = { onOpenCollection(collection) },
@@ -226,7 +274,7 @@ fun SearchScreen(
                             }
                         }
                     }
-                    if (results.songs.isNotEmpty()) {
+                    if (showSongs && results.songs.isNotEmpty()) {
                         item(key = "search_songs_header") {
                             Text(
                                 text = "Songs",
@@ -249,7 +297,7 @@ fun SearchScreen(
                             )
                         }
                     }
-                    if (results.songs.isEmpty() && results.collections.isEmpty()) {
+                    if ((!showSongs || results.songs.isEmpty()) && shownCollections.isEmpty()) {
                         item {
                             Text(
                                 text = "No matches found for \"${searchState.query}\"",
