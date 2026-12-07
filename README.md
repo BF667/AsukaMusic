@@ -13,7 +13,7 @@
 ---
 
 > [!NOTE]
-> **AsukaMusic** is a customized Android fork inspired by [Metrolist](https://github.com/MetrolistGroup/Metrolist) (`BF667/Metrolist`), redesigned with an Apple Music–inspired frosted glass aesthetic, a real-time bass-reactive Rich Player, live Sound FX, and a full **UI Studio**.
+> **AsukaMusic** is a customized Android fork inspired by [Metrolist](https://github.com/MetrolistGroup/Metrolist), redesigned with an Apple Music–inspired frosted glass aesthetic, a real-time bass-reactive Rich Player, live Sound FX, and a full **UI Studio**.
 
 ## What Makes AsukaMusic Different
 
