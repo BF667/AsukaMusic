@@ -101,6 +101,20 @@ jobs:
           rm -f "$ALIGNED_APK" build-artifacts/*.idsig
           ls -lh build-artifacts/
 
+      - name: Upload release APK (direct, not zipped)
+        uses: actions/upload-artifact@v7
+        with:
+          path: build-artifacts/AsukaMusic-release.apk
+          archive: false
+          if-no-files-found: error
+
+      - name: Upload debug APK (direct, not zipped)
+        uses: actions/upload-artifact@v7
+        with:
+          path: build-artifacts/AsukaMusic-debug.apk
+          archive: false
+          if-no-files-found: error
+
       - name: Move rolling "latest" tag
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         run: |
