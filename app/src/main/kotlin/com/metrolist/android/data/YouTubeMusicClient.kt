@@ -474,7 +474,7 @@ class YouTubeMusicClient(
         }
         val raceSpecs = pass1Clients.take(3)
         val raced = raceClients(raceSpecs, videoId)
-        if (raced.verified.isNotEmpty()) return@runCatching raced.verified
+        if (raced.verified.isNotEmpty()) return@suspendRunCatching raced.verified
         unverifiedFallback += raced.raw
         if (raced.loginRequired) sawLoginRequired = true
         if (!raced.reason.isNullOrBlank()) lastReason = raced.reason
@@ -482,7 +482,7 @@ class YouTubeMusicClient(
             val (streams, reason, loginReq) = queryPlayerClient(spec, videoId, poToken = null)
             if (streams.isNotEmpty()) {
                 val verified = verifyPlayableStreams(streams)
-                if (verified.isNotEmpty()) return@runCatching verified
+                if (verified.isNotEmpty()) return@suspendRunCatching verified
                 unverifiedFallback += streams
             }
             if (loginReq) sawLoginRequired = true
@@ -528,7 +528,7 @@ class YouTubeMusicClient(
                     )
                     if (streams.isNotEmpty()) {
                         val verified = verifyPlayableStreams(streams)
-                        if (verified.isNotEmpty()) return@runCatching verified
+                        if (verified.isNotEmpty()) return@suspendRunCatching verified
                         unverifiedFallback += streams
                     }
                     if (loginReq) sawLoginRequired = true
@@ -540,7 +540,7 @@ class YouTubeMusicClient(
         // Pass 3: Offscreen WebView player extraction (honors CookieManager + base.js cipher/n/PoToken + OkHttp verification)
         if (webStreamResolver != null) {
             when (val webOutcome = webStreamResolver.resolveAudioStream(videoId)) {
-                is WebStreamOutcome.Success -> return@runCatching listOf(webOutcome.stream)
+                is WebStreamOutcome.Success -> return@suspendRunCatching listOf(webOutcome.stream)
                 is WebStreamOutcome.LoginRequired -> {
                     sawLoginRequired = true
                     if (webOutcome.reason.isNotBlank()) lastReason = webOutcome.reason
@@ -551,7 +551,7 @@ class YouTubeMusicClient(
 
         if (unverifiedFallback.isNotEmpty()) {
             val hlsFirst = unverifiedFallback.filter { it.isHls } + unverifiedFallback.filterNot { it.isHls }
-            return@runCatching hlsFirst.distinctBy { it.url }
+            return@suspendRunCatching hlsFirst.distinctBy { it.url }
         }
 
         val reasonText = lastReason ?: "Stream unavailable for this track"
