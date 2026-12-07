@@ -14,6 +14,8 @@ import com.metrolist.android.model.Song
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -25,6 +27,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
@@ -282,7 +285,68 @@ class YouTubeMusicClient(
     suspend fun resolveStreamUrl(videoId: String): Result<String> =
         resolveStreamCandidates(videoId).map { it.first().url }
 
-    suspend fun resolveStreamCandidates(videoId: String): Result<List<ResolvedStream>> = runCatching {
+    private data class CachedStreams(val streams: List<ResolvedStream>, val savedAtMs: Long)
+
+    private val streamCache = java.util.concurrent.ConcurrentHashMap<String, CachedStreams>()
+    private val streamCacheTtlMs = 60L * 60L * 1000L
+
+    suspend fun resolveStreamCandidates(videoId: String): Result<List<ResolvedStream>> {
+        val now = System.currentTimeMillis()
+        streamCache[videoId]?.let { hit ->
+            if (now - hit.savedAtMs < streamCacheTtlMs && hit.streams.isNotEmpty()) {
+                return Result.success(hit.streams)
+            }
+            streamCache.remove(videoId)
+        }
+        val result = resolveStreamCandidatesUncached(videoId)
+        result.getOrNull()?.takeIf { it.isNotEmpty() }?.let {
+            if (streamCache.size > 40) streamCache.clear()
+            streamCache[videoId] = CachedStreams(it, System.currentTimeMillis())
+        }
+        return result
+    }
+
+    fun invalidateStreamCache(videoId: String) {
+        streamCache.remove(videoId)
+    }
+
+    private data class RaceOutcome(
+        val verified: List<ResolvedStream>,
+        val raw: List<ResolvedStream>,
+        val reason: String?,
+        val loginRequired: Boolean,
+    )
+
+    // Query several player clients at once and return as soon as one yields a verified stream.
+    private suspend fun raceClients(specs: List<PlayerClientSpec>, videoId: String): RaceOutcome = coroutineScope {
+        val channel = Channel<RaceOutcome>(specs.size)
+        val jobs = specs.map { spec ->
+            launch {
+                val outcome = runCatching {
+                    val (streams, reason, loginReq) = queryPlayerClient(spec, videoId, poToken = null)
+                    val verified = if (streams.isNotEmpty()) verifyPlayableStreams(streams) else emptyList()
+                    RaceOutcome(verified, streams, reason, loginReq)
+                }.getOrElse { RaceOutcome(emptyList(), emptyList(), it.localizedMessage, false) }
+                channel.send(outcome)
+            }
+        }
+        val rawAll = mutableListOf<ResolvedStream>()
+        var lastReason: String? = null
+        var login = false
+        repeat(specs.size) {
+            val o = channel.receive()
+            if (o.verified.isNotEmpty()) {
+                jobs.forEach { it.cancel() }
+                return@coroutineScope o
+            }
+            rawAll += o.raw
+            if (!o.reason.isNullOrBlank()) lastReason = o.reason
+            if (o.loginRequired) login = true
+        }
+        RaceOutcome(emptyList(), rawAll, lastReason, login)
+    }
+
+    private suspend fun resolveStreamCandidatesUncached(videoId: String): Result<List<ResolvedStream>> = runCatching {
         require(videoId.isNotBlank()) { "Missing track ID" }
         ensureSessionContext()
 
@@ -395,7 +459,13 @@ class YouTubeMusicClient(
         } else {
             nativeClients + listOf(webRemixClient) + webClients.take(2)
         }
-        for (spec in pass1Clients) {
+        val raceSpecs = pass1Clients.take(3)
+        val raced = raceClients(raceSpecs, videoId)
+        if (raced.verified.isNotEmpty()) return@runCatching raced.verified
+        unverifiedFallback += raced.raw
+        if (raced.loginRequired) sawLoginRequired = true
+        if (!raced.reason.isNullOrBlank()) lastReason = raced.reason
+        for (spec in pass1Clients.drop(raceSpecs.size)) {
             val (streams, reason, loginReq) = queryPlayerClient(spec, videoId, poToken = null)
             if (streams.isNotEmpty()) {
                 val verified = verifyPlayableStreams(streams)
@@ -761,36 +831,87 @@ class YouTubeMusicClient(
                 }.getOrDefault(false)
                 if (ok) {
                     verified += candidate
-                    if (verified.size >= 3) break
+                    break
                 }
             }
-            verified
+            if (verified.isNotEmpty()) {
+                verified + candidates.filterNot { c -> verified.any { it.url == c.url } }.take(2)
+            } else {
+                verified
+            }
         }
+
+    private val lyricsCache = java.util.concurrent.ConcurrentHashMap<String, List<LyricLine>>()
 
     suspend fun fetchLyrics(title: String, artist: String, durationSeconds: Int?): Result<List<LyricLine>> = runCatching {
         withContext(Dispatchers.IO) {
-            val cleanTitle = title.replace(Regex("\\s*\\(.*?\\)|\\s*\\[.*?]"), "").trim()
+            val key = "$title|$artist|${durationSeconds ?: 0}"
+            lyricsCache[key]?.let { return@withContext it }
+            val cleanTitle = title.replace(Regex("\\s*\\(.*?\\)|\\s*\\[.*?]"), "").trim().ifBlank { title }
             val cleanArtist = artist.substringBefore(",").substringBefore("&").trim()
-            val encodedTrack = URLEncoder.encode(cleanTitle, "UTF-8")
-            val encodedArtist = URLEncoder.encode(cleanArtist, "UTF-8")
-            val durParam = durationSeconds?.let { "&duration=$it" } ?: ""
-            val url = "https://lrclib.net/api/get?track_name=$encodedTrack&artist_name=$encodedArtist$durParam"
-            val req = Request.Builder()
-                .url(url)
-                .header("User-Agent", "AsukaMusic/1.0 (Android)")
-                .build()
-            client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return@use emptyList()
-                val obj = json.parseToJsonElement(resp.body?.string().orEmpty()).jsonObject
-                val synced = obj["syncedLyrics"]?.jsonPrimitive?.contentOrNull
-                if (!synced.isNullOrBlank()) return@use parseLrc(synced)
-                val plain = obj["plainLyrics"]?.jsonPrimitive?.contentOrNull
-                if (!plain.isNullOrBlank()) {
-                    return@use plain.lines().filter { it.isNotBlank() }.map { LyricLine(null, it.trim()) }
-                }
-                emptyList()
+
+            var lines = lrclibGet(cleanTitle, cleanArtist, durationSeconds)
+            if (lines.isEmpty() && durationSeconds != null) lines = lrclibGet(cleanTitle, cleanArtist, null)
+            if (lines.isEmpty()) lines = lrclibSearch("$cleanTitle $cleanArtist", durationSeconds)
+            if (lines.isEmpty()) lines = lrclibSearch(cleanTitle, durationSeconds)
+            if (lines.isNotEmpty()) {
+                if (lyricsCache.size > 60) lyricsCache.clear()
+                lyricsCache[key] = lines
             }
+            lines
         }
+    }
+
+    private fun linesFromLyricObject(obj: JsonObject): List<LyricLine> {
+        val synced = obj["syncedLyrics"]?.jsonPrimitive?.contentOrNull
+        if (!synced.isNullOrBlank()) {
+            val parsed = parseLrc(synced)
+            if (parsed.isNotEmpty()) return parsed
+        }
+        val plain = obj["plainLyrics"]?.jsonPrimitive?.contentOrNull
+        if (!plain.isNullOrBlank()) {
+            return plain.lines().filter { it.isNotBlank() }.map { LyricLine(null, it.trim()) }
+        }
+        return emptyList()
+    }
+
+    private fun lrclibRequest(url: String): String? = runCatching {
+        val req = Request.Builder()
+            .url(url)
+            .header("User-Agent", "AsukaMusic/1.0 (Android)")
+            .build()
+        probeClient.newCall(req).execute().use { resp ->
+            if (resp.isSuccessful) resp.body?.string() else null
+        }
+    }.getOrNull()
+
+    private fun lrclibGet(track: String, artist: String, durationSeconds: Int?): List<LyricLine> {
+        val durParam = durationSeconds?.let { "&duration=$it" } ?: ""
+        val url = "https://lrclib.net/api/get?track_name=${URLEncoder.encode(track, "UTF-8")}" +
+            "&artist_name=${URLEncoder.encode(artist, "UTF-8")}$durParam"
+        val body = lrclibRequest(url) ?: return emptyList()
+        return runCatching { linesFromLyricObject(json.parseToJsonElement(body).jsonObject) }
+            .getOrDefault(emptyList())
+    }
+
+    private fun lrclibSearch(query: String, durationSeconds: Int?): List<LyricLine> {
+        val body = lrclibRequest("https://lrclib.net/api/search?q=${URLEncoder.encode(query, "UTF-8")}")
+            ?: return emptyList()
+        return runCatching {
+            val items = json.parseToJsonElement(body).jsonArray.map { it.jsonObject }
+            fun durationGap(o: JsonObject): Double {
+                val d = o["duration"]?.jsonPrimitive?.doubleOrNull ?: return Double.MAX_VALUE
+                return if (durationSeconds == null) 0.0 else kotlin.math.abs(d - durationSeconds)
+            }
+            val ranked = items
+                .filter { durationSeconds == null || durationGap(it) <= 8.0 }
+                .sortedWith(
+                    compareByDescending<JsonObject> { !it["syncedLyrics"]?.jsonPrimitive?.contentOrNull.isNullOrBlank() }
+                        .thenBy { durationGap(it) },
+                )
+            ranked.firstNotNullOfOrNull { obj -> linesFromLyricObject(obj).takeIf { it.isNotEmpty() } }
+                ?: emptyList()
+        }.getOrDefault(emptyList())
     }
 
     private fun parseLrc(lrc: String): List<LyricLine> {

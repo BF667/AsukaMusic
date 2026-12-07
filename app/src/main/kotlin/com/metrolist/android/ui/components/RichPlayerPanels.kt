@@ -33,6 +33,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -456,7 +459,8 @@ fun PlayerLyricsPanel(
         return
     }
 
-    val activeIndex = playbackState.lyrics.indexOfLast { it.timeMs != null && it.timeMs <= playbackState.positionMs }
+    var offsetMs by remember(playbackState.currentSong?.id) { mutableStateOf(0L) }
+    val activeIndex = playbackState.lyrics.indexOfLast { it.timeMs != null && it.timeMs <= playbackState.positionMs + offsetMs }
     val listState = rememberLazyListState()
     LaunchedEffect(activeIndex) {
         if (activeIndex >= 0) {
@@ -465,10 +469,43 @@ fun PlayerLyricsPanel(
     }
 
     // Apple Music Sing-inspired large bold left-aligned synced lyrics + bass pulse
+    Column(modifier = Modifier.fillMaxSize()) {
+    if (playbackState.lyrics.any { it.timeMs != null }) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "-0.5s",
+                color = accentColor,
+                style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .clickable { offsetMs -= 500L }
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+            )
+            Text(
+                text = "Sync ${"%+.1f".format(offsetMs / 1000f)}s",
+                color = mutedColor,
+                style = MaterialTheme.typography.labelMedium,
+            )
+            Text(
+                text = "+0.5s",
+                color = accentColor,
+                style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .clickable { offsetMs += 500L }
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+            )
+        }
+    }
     LazyColumn(
         state = listState,
         modifier = Modifier
-            .fillMaxSize()
+            .weight(1f)
+            .fillMaxWidth()
             .padding(vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
@@ -498,5 +535,6 @@ fun PlayerLyricsPanel(
                     .padding(horizontal = 6.dp, vertical = 4.dp),
             )
         }
+    }
     }
 }

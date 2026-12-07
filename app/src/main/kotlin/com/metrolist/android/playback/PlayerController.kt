@@ -193,6 +193,7 @@ class PlayerController(
                     }
                     if (song != null && !song.isLocal && !triedWebRecoveryForCurrent) {
                         triedWebRecoveryForCurrent = true
+                        ytClient.invalidateStreamCache(song.id)
                         resolveJob?.cancel()
                         resolveJob = scope.launch {
                             val recovered = ytClient.resolveWebFallbackStream(song.id)
@@ -288,6 +289,7 @@ class PlayerController(
     }
 
     fun retryCurrent() {
+        _state.value.currentSong?.let { ytClient.invalidateStreamCache(it.id) }
         loadAndPlayCurrent()
     }
 
@@ -546,6 +548,20 @@ class PlayerController(
             }
 
             prepareCandidate(p, song, candidates.first())
+            prefetchNext()
+        }
+    }
+
+    private var prefetchJob: Job? = null
+
+    private fun prefetchNext() {
+        prefetchJob?.cancel()
+        val st = _state.value
+        val next = st.queue.getOrNull(st.currentIndex + 1) ?: return
+        if (next.isLocal) return
+        prefetchJob = scope.launch {
+            delay(1500L)
+            ytClient.resolveStreamCandidates(next.id)
         }
     }
 
