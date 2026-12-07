@@ -3,7 +3,13 @@ package com.metrolist.android.ui.components
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -52,7 +58,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -141,9 +150,8 @@ fun SongRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
+                .pressScaleClickable(RoundedCornerShape(14.dp), onClick, pressedScale = 0.985f)
                 .background(rowBg)
-                .clickable(onClick = onClick)
                 .padding(horizontal = 10.dp, vertical = verticalPadding)
                 .testTag("song_row_${song.id}"),
             verticalAlignment = Alignment.CenterVertically,
@@ -240,8 +248,7 @@ fun CollectionCard(
     Column(
         modifier = modifier
             .width(154.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
+            .pressScaleClickable(RoundedCornerShape(14.dp), onClick)
             .padding(4.dp)
             .testTag("collection_card_${collection.id}"),
         horizontalAlignment = if (isArtist) Alignment.CenterHorizontally else Alignment.Start,
@@ -538,4 +545,29 @@ fun formatDuration(ms: Long): String {
     val minutes = totalSeconds / 60L
     val seconds = totalSeconds % 60L
     return "%d:%02d".format(minutes, seconds)
+}
+
+fun Modifier.pressScaleClickable(
+    shape: Shape,
+    onClick: () -> Unit,
+    pressedScale: Float = 0.95f,
+): Modifier = composed {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) pressedScale else 1f,
+        animationSpec = spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMedium),
+        label = "pressScale",
+    )
+    this
+        .graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+        }
+        .clip(shape)
+        .clickable(
+            interactionSource = interaction,
+            indication = LocalIndication.current,
+            onClick = onClick,
+        )
 }
