@@ -101,11 +101,26 @@ jobs:
           rm -f "$ALIGNED_APK" build-artifacts/*.idsig
           ls -lh build-artifacts/
 
-      - name: Upload APK artifacts
-        uses: actions/upload-artifact@v4
+      - name: Move rolling "latest" tag
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -f latest "$GITHUB_SHA"
+          git push -f origin refs/tags/latest
+
+      - name: Publish rolling APK release (direct .apk downloads)
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: softprops/action-gh-release@v2
         with:
-          name: AsukaMusic-APK
-          path: |
+          tag_name: latest
+          name: AsukaMusic Latest Build
+          prerelease: true
+          make_latest: false
+          body: |
+            Automatic build of the latest `main` commit (${{ github.sha }}).
+            Download the `.apk` files below directly. No zip extraction needed.
+          files: |
             build-artifacts/AsukaMusic-release.apk
             build-artifacts/AsukaMusic-debug.apk
 
