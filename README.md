@@ -17,6 +17,13 @@
 
 ## What Makes AsukaMusic Different
 
+### What's New in 14.2
+- **Share & Start Radio:** Share any track as a YouTube Music link, or start an endless radio from a song in one tap.
+- **Backup & Restore:** Export your likes, playlists, history and stats to a JSON file and restore them on any device.
+- **Cover Art Everywhere:** Artwork now appears in the media notification and on the lock screen.
+- **Accent Glow Backdrop:** A soft, accent-tinted gradient sits behind every screen for a more immersive look.
+- **Build Fixes:** Missing `proguard-rules.pro` added and local debug builds no longer require a pre-made keystore.
+
 ### Rich Bass-Reactive Player
 - **Real-Time Bass Bounce Engine:** Analyzes live PCM low-frequency energy (`BassReactiveAudioProcessor`) to drive spring-physics artwork bounce and pulsing beat rings in sync with every kick and bass note.
 - **Dynamic Colored Aura:** Extracts vibrant palette hues from the active track's artwork (`ArtworkPalette`) to render animated multi-stop gradients behind the player when **Rich Player** is enabled.

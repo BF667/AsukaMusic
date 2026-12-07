@@ -12,8 +12,8 @@ android {
         applicationId = "com.aistudio.metrolist.ymusic"
         minSdk = 24
         targetSdk = 36
-        versionCode = 156
-        versionName = "14.1.0"
+        versionCode = 157
+        versionName = "14.2.0"
 
         vectorDrawables.useSupportLibrary = true
     }
