@@ -1,6 +1,8 @@
 package com.metrolist.android
 
+import android.content.Intent
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -16,6 +18,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -55,8 +58,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -98,6 +103,7 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val vm: AsukaViewModel = viewModel()
+            val hostContext = LocalContext.current
             val preferences by vm.preferences.collectAsStateWithLifecycle()
             val youtubeAuthState by vm.youtubeAuthState.collectAsStateWithLifecycle()
             val libraryState by vm.libraryState.collectAsStateWithLifecycle()
@@ -123,9 +129,55 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            val backupLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.CreateDocument("application/json"),
+            ) { uri ->
+                if (uri != null) {
+                    vm.exportLibrary(uri) { ok ->
+                        Toast.makeText(
+                            hostContext,
+                            if (ok) R.string.backup_done else R.string.backup_failed,
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                }
+            }
+            val restoreLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.OpenDocument(),
+            ) { uri ->
+                if (uri != null) {
+                    vm.importLibrary(uri) { ok ->
+                        Toast.makeText(
+                            hostContext,
+                            if (ok) R.string.restore_done else R.string.restore_failed,
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                }
+            }
+
             AsukaTheme(preferences = preferences) {
-                Box(modifier = Modifier.fillMaxSize()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.background),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(
+                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.20f),
+                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.05f),
+                                        Color.Transparent,
+                                    ),
+                                    endY = 1400f,
+                                ),
+                            ),
+                    )
                     Scaffold(
+                        containerColor = Color.Transparent,
                         contentWindowInsets = WindowInsets(0),
                         bottomBar = {
                             Column(
@@ -255,6 +307,8 @@ class MainActivity : ComponentActivity() {
                                             signedInAccountLabel = youtubeAuthState.accountLabel,
                                             onOpenYouTubeSignIn = { showYouTubeLogin = true },
                                             onSignOutYouTube = vm::signOutYouTube,
+                                            onBackupLibrary = { backupLauncher.launch("asukamusic-backup.json") },
+                                            onRestoreLibrary = { restoreLauncher.launch(arrayOf("application/json", "*/*")) },
                                         )
                                     }
 
@@ -351,6 +405,19 @@ class MainActivity : ComponentActivity() {
                             onToggleLike = { vm.toggleLike(song) },
                             onAddToPlaylist = { plId -> vm.addSongToPlaylist(plId, song) },
                             onCreatePlaylistWithSong = { name -> vm.createPlaylist(name, song) },
+                            onStartRadio = { vm.playSong(song) },
+                            onShare = {
+                                val text = if (song.isLocal) {
+                                    "${song.title} — ${song.artist}"
+                                } else {
+                                    "${song.title} — ${song.artist}\nhttps://music.youtube.com/watch?v=${song.id}"
+                                }
+                                val send = Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_TEXT, text)
+                                }
+                                runCatching { hostContext.startActivity(Intent.createChooser(send, null)) }
+                            },
                         )
                     }
 

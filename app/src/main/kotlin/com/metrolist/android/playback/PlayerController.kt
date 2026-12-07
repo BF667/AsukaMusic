@@ -3,6 +3,7 @@ package com.metrolist.android.playback
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
@@ -502,6 +503,7 @@ class PlayerController(
             .setTitle(song.title)
             .setArtist(song.artist)
             .setAlbumTitle(song.album)
+            .setArtworkUri(song.thumbnailUrl?.takeIf { it.isNotBlank() }?.let { Uri.parse(it) })
             .build()
 
         val mediaItemBuilder = MediaItem.Builder()

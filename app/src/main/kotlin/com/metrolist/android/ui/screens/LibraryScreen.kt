@@ -97,6 +97,8 @@ fun LibraryScreen(
     signedInAccountLabel: String = "",
     onOpenYouTubeSignIn: () -> Unit = {},
     onSignOutYouTube: () -> Unit = {},
+    onBackupLibrary: () -> Unit = {},
+    onRestoreLibrary: () -> Unit = {},
 ) {
     var activeTab by remember { mutableStateOf(LibraryTab.LIKED) }
     var selectedPlaylistId by remember { mutableStateOf<String?>(null) }
@@ -342,6 +344,38 @@ fun LibraryScreen(
                             )
                         }
                     }
+                }
+            }
+        }
+
+        item(key = "backup_card") {
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                border = BorderStroke(0.6.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp)
+                    .testTag("library_backup_card"),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.backup_title),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            text = stringResource(R.string.backup_subtitle),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    TextButton(onClick = onBackupLibrary) { Text(stringResource(R.string.backup_export)) }
+                    TextButton(onClick = onRestoreLibrary) { Text(stringResource(R.string.backup_import)) }
                 }
             }
         }

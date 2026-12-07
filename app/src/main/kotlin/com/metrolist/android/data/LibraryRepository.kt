@@ -216,6 +216,26 @@ class LibraryRepository(private val context: Context) {
         }
     }
 
+    suspend fun exportTo(uri: Uri): Boolean = withContext(Dispatchers.IO) {
+        runCatching {
+            val bytes = json.encodeToString(_state.value).toByteArray(Charsets.UTF_8)
+            val out = checkNotNull(context.contentResolver.openOutputStream(uri, "wt")) { "No output stream" }
+            out.use { it.write(bytes) }
+        }.isSuccess
+    }
+
+    suspend fun importFrom(uri: Uri): Boolean {
+        val parsed = withContext(Dispatchers.IO) {
+            runCatching {
+                val input = checkNotNull(context.contentResolver.openInputStream(uri)) { "No input stream" }
+                val text = input.bufferedReader().use { it.readText() }
+                json.decodeFromString<LibrarySnapshot>(text)
+            }.getOrNull()
+        } ?: return false
+        updateAndPersist { parsed }
+        return true
+    }
+
     suspend fun importLocalAudioUri(uri: Uri): Song = withContext(Dispatchers.IO) {
         runCatching {
             context.contentResolver.takePersistableUriPermission(

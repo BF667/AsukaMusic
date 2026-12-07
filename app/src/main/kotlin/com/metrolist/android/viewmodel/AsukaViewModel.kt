@@ -299,6 +299,20 @@ class AsukaViewModel(application: Application) : AndroidViewModel(application) {
     fun playPlaylistNext(songs: List<Song>) = playerController.playPlaylistNext(songs)
     fun addPlaylistToQueue(songs: List<Song>) = playerController.addPlaylistToQueue(songs)
 
+    fun exportLibrary(uri: Uri, onResult: (Boolean) -> Unit) {
+        viewModelScope.launch { onResult(libraryRepo.exportTo(uri)) }
+    }
+
+    fun importLibrary(uri: Uri, onResult: (Boolean) -> Unit) {
+        viewModelScope.launch { onResult(libraryRepo.importFrom(uri)) }
+    }
+
+    fun saveQueueAsPlaylist(name: String) {
+        val queue = playbackState.value.queue
+        if (queue.isEmpty()) return
+        viewModelScope.launch { libraryRepo.savePlaylistWithSongs(name, "Saved from queue", queue) }
+    }
+
     fun clearHistory() {
         viewModelScope.launch { libraryRepo.clearHistory() }
     }

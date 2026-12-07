@@ -30,6 +30,8 @@ import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Radio
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -298,6 +300,8 @@ fun SongActionsSheet(
     onToggleLike: () -> Unit,
     onAddToPlaylist: (String) -> Unit,
     onCreatePlaylistWithSong: (String) -> Unit,
+    onShare: () -> Unit = {},
+    onStartRadio: () -> Unit = {},
 ) {
     var showPlaylistPicker by remember { mutableStateOf(false) }
     var showNewPlaylistDialog by remember { mutableStateOf(false) }
@@ -353,6 +357,15 @@ fun SongActionsSheet(
                 ) {
                     Column {
                         ListItem(
+                            headlineContent = { Text(stringResource(R.string.action_start_radio)) },
+                            leadingContent = { Icon(Icons.Rounded.Radio, contentDescription = null) },
+                            modifier = Modifier.clickable {
+                                onStartRadio()
+                                onDismiss()
+                            },
+                        )
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                        ListItem(
                             headlineContent = { Text(stringResource(R.string.action_play_next)) },
                             leadingContent = { Icon(Icons.AutoMirrored.Rounded.PlaylistPlay, contentDescription = null) },
                             modifier = Modifier.clickable {
@@ -391,6 +404,15 @@ fun SongActionsSheet(
                             headlineContent = { Text(stringResource(R.string.action_add_playlist)) },
                             leadingContent = { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, contentDescription = null) },
                             modifier = Modifier.clickable { showPlaylistPicker = true },
+                        )
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                        ListItem(
+                            headlineContent = { Text(stringResource(R.string.action_share)) },
+                            leadingContent = { Icon(Icons.Rounded.Share, contentDescription = null) },
+                            modifier = Modifier.clickable {
+                                onShare()
+                                onDismiss()
+                            },
                         )
                     }
                 }
