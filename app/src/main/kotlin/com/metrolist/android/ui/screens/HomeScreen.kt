@@ -301,7 +301,8 @@ fun HomeScreen(
                                     .padding(2.dp),
                             ) {
                                 TrackArtwork(
-                                    url = song.thumbnailUrl,
+                                    url = song.artworkUrl,
+                                    fallbackUrl = song.videoFallbackArtUrl,
                                     contentDescription = song.title,
                                     size = 120.dp,
                                     cornerRadius = 11.dp,

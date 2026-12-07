@@ -107,6 +107,7 @@ fun RichPlayerSheet(
     bassEnergy: Float,
     beatPulse: Float,
     spectrumBands: List<Float>,
+    canvasUrl: String? = null,
     onCollapse: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onSkipNext: () -> Unit,
@@ -128,7 +129,7 @@ fun RichPlayerSheet(
     onOpenYouTubeSignIn: () -> Unit,
 ) {
     val song = playbackState.currentSong ?: return
-    val artColors = rememberArtworkColors(song.thumbnailUrl)
+    val artColors = rememberArtworkColors(song.artworkUrl)
     var activePanel by remember { mutableStateOf(PlayerSubPanel.ARTWORK) }
     var showAudioFxSheet by remember { mutableStateOf(false) }
     var showSleepTimerDialog by remember { mutableStateOf(false) }
@@ -388,7 +389,8 @@ fun RichPlayerSheet(
                         .padding(4.dp),
                 ) {
                     TrackArtwork(
-                        url = song.thumbnailUrl,
+                        url = song.artworkUrl,
+                        fallbackUrl = song.videoFallbackArtUrl,
                         contentDescription = song.title,
                         size = 48.dp,
                         cornerRadius = 9.dp,
@@ -431,7 +433,9 @@ fun RichPlayerSheet(
                 when (activePanel) {
                     PlayerSubPanel.ARTWORK -> {
                         BassReactiveArtworkStage(
-                            thumbnailUrl = song.thumbnailUrl,
+                            thumbnailUrl = song.artworkUrl,
+                            fallbackUrl = song.videoFallbackArtUrl,
+                            canvasUrl = canvasUrl,
                             title = song.title,
                             isRich = isRich,
                             isPlaying = isActivePlaying,

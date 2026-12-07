@@ -33,7 +33,7 @@ fun PlaylistMosaicArtwork(
     cornerRadius: Dp = 14.dp,
     modifier: Modifier = Modifier,
 ) {
-    val thumbs = songs.mapNotNull { it.thumbnailUrl?.takeIf(String::isNotBlank) }.distinct()
+    val thumbs = songs.mapNotNull { it.artworkUrl?.takeIf(String::isNotBlank) }.distinct()
     val shape = RoundedCornerShape(cornerRadius)
 
     Box(

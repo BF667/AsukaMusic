@@ -43,6 +43,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -87,6 +88,13 @@ fun CustomizeScreen(
     onSetMiniPlayerStyle: (MiniPlayerStyle) -> Unit,
     onSetNavBarStyle: (NavBarStyle) -> Unit,
     onSetCompactDensity: (Boolean) -> Unit,
+    onSetSkipSilence: (Boolean) -> Unit,
+    onSetCanvasEnabled: (Boolean) -> Unit,
+    onSetListenBrainzToken: (String) -> Unit,
+    lastFmConfigured: Boolean,
+    lastFmStatus: String?,
+    onLastFmLogin: (String, String) -> Unit,
+    onLastFmLogout: () -> Unit,
     onApplyAudioFx: (Float, Float, Float) -> Unit,
 ) {
     var showAudioFx by remember { mutableStateOf(false) }
@@ -392,6 +400,18 @@ fun CustomizeScreen(
             }
         }
 
+        item(key = "canvas_card") {
+            StudioSectionCard(title = "PLAYER") {
+                SettingSwitchRow(
+                    title = "Animated canvas",
+                    subtitle = "Play a looping video in the player when a canvas source has one for the track",
+                    checked = preferences.canvasEnabled,
+                    onCheckedChange = onSetCanvasEnabled,
+                    testTag = "switch_canvas",
+                )
+            }
+        }
+
         item(key = "audio_fx_card") {
             StudioSectionCard(title = "AUDIO ENGINE") {
                 Row(
@@ -416,6 +436,107 @@ fun CustomizeScreen(
                         Spacer(Modifier.width(6.dp))
                         Text("Tune FX")
                     }
+                }
+                HorizontalDivider(
+                    modifier = Modifier.padding(vertical = 8.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                )
+                SettingSwitchRow(
+                    title = "Skip silence",
+                    subtitle = "Automatically jump over silent parts of a track",
+                    checked = preferences.skipSilence,
+                    onCheckedChange = onSetSkipSilence,
+                    testTag = "switch_skip_silence",
+                )
+            }
+        }
+
+        item(key = "scrobble_card") {
+            StudioSectionCard(title = "SCROBBLING") {
+                var tokenDraft by remember(preferences.listenBrainzToken) {
+                    mutableStateOf(preferences.listenBrainzToken)
+                }
+                Text(
+                    text = "ListenBrainz user token",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = "Paste the token from listenbrainz.org/settings. Leave empty to turn scrobbling off.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = tokenDraft,
+                    onValueChange = { tokenDraft = it },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("field_listenbrainz_token"),
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = { onSetListenBrainzToken(tokenDraft) },
+                    enabled = tokenDraft.trim() != preferences.listenBrainzToken,
+                ) {
+                    Text("Save token")
+                }
+
+                HorizontalDivider(
+                    modifier = Modifier.padding(vertical = 12.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                )
+                Text(
+                    text = "Last.fm",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                if (!lastFmConfigured) {
+                    Text(
+                        text = "Add LASTFM_API_KEY and LASTFM_SECRET to local.properties and rebuild to enable Last.fm.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else if (preferences.lastFmSessionKey.isNotBlank()) {
+                    Text(
+                        text = "Scrobbling as ${preferences.lastFmUsername}. Liked songs are loved on Last.fm.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(onClick = onLastFmLogout) { Text("Sign out") }
+                } else {
+                    var fmUser by remember { mutableStateOf("") }
+                    var fmPass by remember { mutableStateOf("") }
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = fmUser,
+                        onValueChange = { fmUser = it },
+                        label = { Text("Username") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("field_lastfm_user"),
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = fmPass,
+                        onValueChange = { fmPass = it },
+                        label = { Text("Password") },
+                        singleLine = true,
+                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth().testTag("field_lastfm_pass"),
+                    )
+                    if (lastFmStatus != null) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = lastFmStatus,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = { onLastFmLogin(fmUser, fmPass); fmPass = "" },
+                        enabled = fmUser.isNotBlank() && fmPass.isNotBlank(),
+                    ) { Text("Sign in") }
                 }
             }
         }

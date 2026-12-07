@@ -227,7 +227,7 @@ class YouTubeMusicClient(
         }
     }
 
-    suspend fun fetchHome(chipParams: String? = null): Result<HomeFeed> = runCatching {
+    suspend fun fetchHome(chipParams: String? = null): Result<HomeFeed> = suspendRunCatching {
         ensureSessionContext()
         val payload = buildJsonObject {
             put("context", webRemixContext())
@@ -240,14 +240,27 @@ class YouTubeMusicClient(
         parseHomeFeed(root)
     }
 
-    suspend fun search(query: String): Result<SearchResults> = runCatching {
+    private companion object { const val VIDEOS_FILTER_PARAMS = "EgWKAQIQAWoMEA4QChADEAQQCRAF" }
+
+    suspend fun search(query: String): Result<SearchResults> = suspendRunCatching {
         ensureSessionContext()
         val payload = buildJsonObject {
             put("context", webRemixContext())
             put("query", query)
         }
-        val root = postInnerTube("search", payload)
-        parseSearchResults(root)
+        val mixed = parseSearchResults(postInnerTube("search", payload))
+        // The default search hides most uploads. The Videos filter surfaces rare tracks
+        // (bootlegs, live, remixes, deleted-from-streaming songs) that exist only on YouTube.
+        val videos = suspendRunCatching {
+            val videoPayload = buildJsonObject {
+                put("context", webRemixContext())
+                put("query", query)
+                put("params", VIDEOS_FILTER_PARAMS)
+            }
+            parseSearchResults(postInnerTube("search", videoPayload)).songs
+                .map { it.copy(isVideo = true) }
+        }.getOrDefault(emptyList())
+        mixed.copy(songs = (mixed.songs + videos).distinctBy { it.id })
     }
 
     suspend fun fetchCollectionSongs(browseId: String): Result<Pair<String, List<Song>>> =
@@ -256,7 +269,7 @@ class YouTubeMusicClient(
     suspend fun fetchCollectionDetail(
         browseId: String,
         params: String? = null,
-    ): Result<CollectionDetail> = runCatching {
+    ): Result<CollectionDetail> = suspendRunCatching {
         ensureSessionContext()
         val payload = buildJsonObject {
             put("context", webRemixContext())
@@ -269,7 +282,7 @@ class YouTubeMusicClient(
         parseCollectionDetail(root, browseId)
     }
 
-    suspend fun fetchUpNextSongs(videoId: String): Result<List<Song>> = runCatching {
+    suspend fun fetchUpNextSongs(videoId: String): Result<List<Song>> = suspendRunCatching {
         ensureSessionContext()
         val payload = buildJsonObject {
             put("context", webRemixContext())
@@ -322,7 +335,7 @@ class YouTubeMusicClient(
         val channel = Channel<RaceOutcome>(specs.size)
         val jobs = specs.map { spec ->
             launch {
-                val outcome = runCatching {
+                val outcome = suspendRunCatching {
                     val (streams, reason, loginReq) = queryPlayerClient(spec, videoId, poToken = null)
                     val verified = if (streams.isNotEmpty()) verifyPlayableStreams(streams) else emptyList()
                     RaceOutcome(verified, streams, reason, loginReq)
@@ -346,7 +359,7 @@ class YouTubeMusicClient(
         RaceOutcome(emptyList(), rawAll, lastReason, login)
     }
 
-    private suspend fun resolveStreamCandidatesUncached(videoId: String): Result<List<ResolvedStream>> = runCatching {
+    private suspend fun resolveStreamCandidatesUncached(videoId: String): Result<List<ResolvedStream>> = suspendRunCatching {
         require(videoId.isNotBlank()) { "Missing track ID" }
         ensureSessionContext()
 
@@ -790,7 +803,7 @@ class YouTubeMusicClient(
         withContext(Dispatchers.IO) {
             val verified = mutableListOf<ResolvedStream>()
             for (candidate in candidates.take(8)) {
-                val ok = runCatching {
+                val ok = suspendRunCatching {
                     val req = Request.Builder()
                         .url(candidate.url)
                         .apply {
@@ -843,7 +856,7 @@ class YouTubeMusicClient(
 
     private val lyricsCache = java.util.concurrent.ConcurrentHashMap<String, List<LyricLine>>()
 
-    suspend fun fetchLyrics(title: String, artist: String, durationSeconds: Int?): Result<List<LyricLine>> = runCatching {
+    suspend fun fetchLyrics(title: String, artist: String, durationSeconds: Int?): Result<List<LyricLine>> = suspendRunCatching {
         withContext(Dispatchers.IO) {
             val key = "$title|$artist|${durationSeconds ?: 0}"
             lyricsCache[key]?.let { return@withContext it }
@@ -1104,6 +1117,7 @@ class YouTubeMusicClient(
             val artist = filteredParts.firstOrNull() ?: parts.firstOrNull() ?: "YouTube Music"
             val album = filteredParts.getOrNull(1)
             val duration = parts.lastOrNull()?.let(::parseDurationSeconds)
+            val isVideo = parts.firstOrNull()?.equals("Video", true) == true
             return MusicItem.SongItem(
                 Song(
                     id = videoId,
@@ -1112,6 +1126,7 @@ class YouTubeMusicClient(
                     album = album,
                     durationSeconds = duration,
                     thumbnailUrl = thumb,
+                    isVideo = isVideo,
                 ),
             )
         }
@@ -1425,10 +1440,25 @@ class YouTubeMusicClient(
             }
         }
 
+        // Album track rows carry no thumbnail of their own, so they inherit the album cover.
+        val isAlbum = !isArtistOrDiscography &&
+            (fallbackBrowseId.startsWith("MPRE") || fallbackBrowseId.startsWith("OLAK"))
+        val albumTitle = title
+        fun Song.withAlbumArt(): Song = copy(
+            thumbnailUrl = thumbnailUrl?.takeIf { it.isNotBlank() } ?: headerThumb,
+            album = if (isAlbum && album.isNullOrBlank()) albumTitle else album,
+            albumId = if (isAlbum && albumId.isNullOrBlank()) fallbackBrowseId else albumId,
+            artist = if (artist == "YouTube Music" && !artistName.isNullOrBlank()) artistName!! else artist,
+        )
+        val artSections = if (isArtistOrDiscography) {
+            sections
+        } else {
+            sections.map { sec -> sec.copy(songs = sec.songs.map { it.withAlbumArt() }) }
+        }
         val resolvedMainSongs = when {
             mainSongs.isNotEmpty() -> mainSongs.distinctBy { it.id }
-            else -> sections.firstOrNull { it.songs.isNotEmpty() }?.songs.orEmpty()
-        }
+            else -> artSections.firstOrNull { it.songs.isNotEmpty() }?.songs.orEmpty()
+        }.let { list -> if (isArtistOrDiscography) list else list.map { it.withAlbumArt() } }
 
         return CollectionDetail(
             title = title,
@@ -1438,7 +1468,7 @@ class YouTubeMusicClient(
             artistName = artistName,
             artistBrowseId = artistBrowseId,
             songs = resolvedMainSongs,
-            sections = sections,
+            sections = artSections,
         )
     }
 
@@ -1459,4 +1489,17 @@ class YouTubeMusicClient(
         }
         return null
     }
+}
+
+
+/**
+ * Like [runCatching], but lets coroutine cancellation propagate. Plain runCatching turns a cancelled
+ * job into a failed Result, which used to surface as "StandaloneCoroutine was cancelled" in the UI.
+ */
+internal inline fun <T> suspendRunCatching(block: () -> T): Result<T> = try {
+    Result.success(block())
+} catch (e: kotlinx.coroutines.CancellationException) {
+    throw e
+} catch (e: Throwable) {
+    Result.failure(e)
 }

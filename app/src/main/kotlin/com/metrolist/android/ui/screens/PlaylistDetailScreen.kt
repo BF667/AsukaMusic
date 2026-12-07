@@ -121,7 +121,7 @@ fun PlaylistDetailScreen(
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var showOverflowMenu by remember { mutableStateOf(false) }
 
-    val heroThumb = playlist.songs.firstOrNull { !it.thumbnailUrl.isNullOrBlank() }?.thumbnailUrl
+    val heroThumb = playlist.songs.firstOrNull { !it.artworkUrl.isNullOrBlank() }?.artworkUrl
     val artColors = rememberArtworkColors(heroThumb)
 
     val displayedSongs = remember(playlist.songs, filterQuery, sortMode) {
@@ -718,7 +718,8 @@ private fun AddSongsToPlaylistSheet(
                                 .padding(vertical = 8.dp),
                         ) {
                             TrackArtwork(
-                                url = song.thumbnailUrl,
+                                url = song.artworkUrl,
+                                fallbackUrl = song.videoFallbackArtUrl,
                                 contentDescription = song.title,
                                 size = 48.dp,
                                 cornerRadius = 8.dp,

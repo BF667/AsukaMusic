@@ -13,8 +13,17 @@ data class Song(
     val durationSeconds: Int? = null,
     val thumbnailUrl: String? = null,
     val localUri: String? = null,
+    val isVideo: Boolean = false,
 ) {
     val isLocal: Boolean get() = !localUri.isNullOrBlank()
+
+    /** Cover art that never comes back empty for remote tracks. */
+    val artworkUrl: String?
+        get() = thumbnailUrl?.takeIf { it.isNotBlank() } ?: videoFallbackArtUrl
+
+    /** Last-resort art: the YouTube video frame. Used when a track has no album thumbnail. */
+    val videoFallbackArtUrl: String?
+        get() = if (isLocal || id.isBlank()) null else "https://i.ytimg.com/vi/$id/hqdefault.jpg"
 }
 
 @Serializable

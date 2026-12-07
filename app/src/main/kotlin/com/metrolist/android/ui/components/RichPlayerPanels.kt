@@ -65,6 +65,8 @@ import kotlin.math.sin
 @Composable
 fun BassReactiveArtworkStage(
     thumbnailUrl: String?,
+    fallbackUrl: String? = null,
+    canvasUrl: String? = null,
     title: String,
     isRich: Boolean,
     isPlaying: Boolean,
@@ -269,8 +271,16 @@ fun BassReactiveArtworkStage(
 
         val effectiveCorner = if (vinylSpinEnabled) 150.dp else cornerRadiusDp.dp
         val artShape = if (vinylSpinEnabled) CircleShape else RoundedCornerShape(effectiveCorner)
+        val canvasOverlay: (@Composable androidx.compose.foundation.layout.BoxScope.() -> Unit)? =
+            if (canvasUrl.isNullOrBlank()) {
+                null
+            } else {
+                { CanvasVideo(url = canvasUrl, playing = isPlaying, modifier = Modifier.matchParentSize()) }
+            }
         TrackArtwork(
             url = thumbnailUrl,
+            fallbackUrl = fallbackUrl,
+            overlay = canvasOverlay,
             contentDescription = title,
             size = artworkSize,
             cornerRadius = effectiveCorner,

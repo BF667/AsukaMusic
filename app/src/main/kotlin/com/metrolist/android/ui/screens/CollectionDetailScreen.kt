@@ -438,7 +438,8 @@ fun CollectionDetailScreen(
                                                 .clickable { onPlaySong(vidSong, section.songs) },
                                         ) {
                                             TrackArtwork(
-                                                url = vidSong.thumbnailUrl,
+                                                url = vidSong.artworkUrl,
+                                                fallbackUrl = vidSong.videoFallbackArtUrl,
                                                 contentDescription = vidSong.title,
                                                 size = 172.dp,
                                                 cornerRadius = 12.dp,
