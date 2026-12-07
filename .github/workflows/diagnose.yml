@@ -26,7 +26,7 @@ jobs:
         continue-on-error: true
         run: |
           chmod +x gradlew
-          ./gradlew :app:compileDebugKotlin --no-daemon --console=plain 2>&1 | tee gradle.log
+          ./gradlew :app:assembleDebug :app:assembleRelease --no-daemon --console=plain 2>&1 | tee gradle.log
           exit ${PIPESTATUS[0]}
       - name: Report errors as annotations
         if: steps.compile.outcome == 'failure'
