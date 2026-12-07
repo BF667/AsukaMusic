@@ -29,6 +29,14 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import java.io.File
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -48,9 +56,13 @@ data class PlaybackUiState(
     val lyrics: List<LyricLine> = emptyList(),
     val isLoadingLyrics: Boolean = false,
     val sleepTimerRemainingMs: Long? = null,
+    val sleepAfterTrack: Boolean = false,
 ) {
     val currentSong: Song? get() = queue.getOrNull(currentIndex)
 }
+
+@Serializable
+private data class SavedQueue(val queue: List<Song> = emptyList(), val index: Int = -1)
 
 class PlayerController(
     private val context: Context,
@@ -94,6 +106,39 @@ class PlayerController(
 
     private var currentSpeed = 1.0f
     private var currentPitch = 1.0f
+
+    private val queueJson = Json { ignoreUnknownKeys = true }
+    private val queueFile = File(context.filesDir, "asukamusic_queue.json")
+
+    init {
+        runCatching {
+            if (queueFile.exists()) {
+                val saved = queueJson.decodeFromString<SavedQueue>(queueFile.readText())
+                if (saved.queue.isNotEmpty() && saved.index in saved.queue.indices) {
+                    val song = saved.queue[saved.index]
+                    _state.update {
+                        it.copy(
+                            queue = saved.queue,
+                            currentIndex = saved.index,
+                            durationMs = (song.durationSeconds ?: 0) * 1000L,
+                        )
+                    }
+                }
+            }
+        }
+        scope.launch {
+            _state.map { it.queue to it.currentIndex }
+                .distinctUntilChanged()
+                .collectLatest { (queue, index) ->
+                    delay(800L)
+                    withContext(Dispatchers.IO) {
+                        runCatching {
+                            queueFile.writeText(queueJson.encodeToString(SavedQueue(queue.take(200), index)))
+                        }
+                    }
+                }
+        }
+    }
 
     fun ensureConnected() {
         if (controllerStarted) return
@@ -313,7 +358,12 @@ class PlayerController(
     }
 
     fun togglePlayPause() {
-        val p = player ?: return
+        val p = player
+        if (p == null || (p.mediaItemCount == 0 && _state.value.currentSong != null)) {
+            ensureConnected()
+            loadAndPlayCurrent()
+            return
+        }
         if (p.isPlaying) {
             p.pause()
         } else {
@@ -383,13 +433,17 @@ class PlayerController(
 
     fun setSleepTimer(minutes: Int?) {
         sleepTimerJob?.cancel()
+        if (minutes == -1) {
+            _state.update { it.copy(sleepTimerRemainingMs = null, sleepAfterTrack = true) }
+            return
+        }
         if (minutes == null || minutes <= 0) {
-            _state.update { it.copy(sleepTimerRemainingMs = null) }
+            _state.update { it.copy(sleepTimerRemainingMs = null, sleepAfterTrack = false) }
             player?.volume = 1f
             return
         }
         val totalMs = minutes * 60_000L
-        _state.update { it.copy(sleepTimerRemainingMs = totalMs) }
+        _state.update { it.copy(sleepTimerRemainingMs = totalMs, sleepAfterTrack = false) }
         sleepTimerJob = scope.launch {
             var remaining = totalMs
             while (remaining > 0 && isActive) {
@@ -412,6 +466,11 @@ class PlayerController(
 
     private fun handleTrackEnded() {
         val current = _state.value
+        if (current.sleepAfterTrack) {
+            _state.update { it.copy(sleepAfterTrack = false, isPlaying = false, positionMs = 0L) }
+            bassProcessor.resetVisualizer()
+            return
+        }
         when (current.repeatMode) {
             RepeatMode.ONE -> {
                 player?.seekTo(0L)

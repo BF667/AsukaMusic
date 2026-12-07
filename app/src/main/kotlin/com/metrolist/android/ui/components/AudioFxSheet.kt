@@ -136,6 +136,7 @@ fun SleepTimerDialog(
 ) {
     val options = listOf(
         null to stringResource(R.string.sleep_timer_off),
+        -1 to "End of track",
         10 to "10 min",
         15 to "15 min",
         30 to "30 min",

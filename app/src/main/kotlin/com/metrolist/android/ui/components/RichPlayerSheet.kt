@@ -795,8 +795,8 @@ fun RichPlayerSheet(
                 PlayerToolPill(
                     icon = Icons.Rounded.Timer,
                     label = playbackState.sleepTimerRemainingMs?.let { "${(it / 60_000L) + 1}m" }
-                        ?: stringResource(R.string.action_timer),
-                    selected = playbackState.sleepTimerRemainingMs != null,
+                        ?: if (playbackState.sleepAfterTrack) "End" else stringResource(R.string.action_timer),
+                    selected = playbackState.sleepTimerRemainingMs != null || playbackState.sleepAfterTrack,
                     accent = animatedGlow,
                     onClick = { showSleepTimerDialog = true },
                 )
