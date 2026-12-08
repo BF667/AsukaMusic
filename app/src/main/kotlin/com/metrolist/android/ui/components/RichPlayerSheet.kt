@@ -107,7 +107,7 @@ fun RichPlayerSheet(
     bassEnergy: Float,
     beatPulse: Float,
     spectrumBands: List<Float>,
-    canvasUrl: String? = null,
+    canvasSource: com.metrolist.android.data.CanvasSource? = null,
     onCollapse: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onSkipNext: () -> Unit,
@@ -435,7 +435,7 @@ fun RichPlayerSheet(
                         BassReactiveArtworkStage(
                             thumbnailUrl = song.artworkUrl,
                             fallbackUrl = song.videoFallbackArtUrl,
-                            canvasUrl = canvasUrl,
+                            canvasSource = canvasSource,
                             title = song.title,
                             isRich = isRich,
                             isPlaying = isActivePlaying,

@@ -14,6 +14,7 @@ data class Song(
     val thumbnailUrl: String? = null,
     val localUri: String? = null,
     val isVideo: Boolean = false,
+    val isExplicit: Boolean = false,
 ) {
     val isLocal: Boolean get() = !localUri.isNullOrBlank()
 

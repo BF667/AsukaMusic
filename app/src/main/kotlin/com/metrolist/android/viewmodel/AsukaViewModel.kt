@@ -86,9 +86,11 @@ class AsukaViewModel(application: Application) : AndroidViewModel(application) {
 
     private val collectionBackstack = mutableListOf<CollectionDetailState>()
 
-    private val canvasRepo = com.metrolist.android.data.CanvasRepository()
-    private val _canvasUrl = MutableStateFlow<String?>(null)
-    val canvasUrl: StateFlow<String?> = _canvasUrl.asStateFlow()
+    private val canvasRepo = com.metrolist.android.data.CanvasRepository(
+        listOf(com.metrolist.android.data.YouTubeVideoCanvasProvider(ytClient)),
+    )
+    private val _canvasUrl = MutableStateFlow<com.metrolist.android.data.CanvasSource?>(null)
+    val canvasUrl: StateFlow<com.metrolist.android.data.CanvasSource?> = _canvasUrl.asStateFlow()
 
     private val shazam = com.metrolist.android.recognition.ShazamClient()
     private var recognitionJob: kotlinx.coroutines.Job? = null
@@ -117,6 +119,7 @@ class AsukaViewModel(application: Application) : AndroidViewModel(application) {
                     pitch = prefs.playbackPitch,
                 )
                 playerController.setSkipSilence(prefs.skipSilence)
+                ytClient.hideExplicit = prefs.hideExplicit
             }
         }
         startScrobbling()
@@ -403,6 +406,10 @@ class AsukaViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setNavBarStyle(style: NavBarStyle) {
         viewModelScope.launch { settingsRepo.setNavBarStyle(style) }
+    }
+
+    fun setHideExplicit(enabled: Boolean) {
+        viewModelScope.launch { settingsRepo.setHideExplicit(enabled) }
     }
 
     fun setCanvasEnabled(enabled: Boolean) {

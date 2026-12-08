@@ -57,6 +57,7 @@ data class UserPreferences(
     val playbackPitch: Float = 1.0f,
     val skipSilence: Boolean = false,
     val canvasEnabled: Boolean = true,
+    val hideExplicit: Boolean = false,
     val listenBrainzToken: String = "",
     val lastFmSessionKey: String = "",
     val lastFmUsername: String = "",
@@ -80,6 +81,7 @@ class SettingsRepository(private val context: Context) {
         val PLAYBACK_PITCH = floatPreferencesKey("playback_pitch")
         val SKIP_SILENCE = booleanPreferencesKey("skip_silence")
         val CANVAS_ENABLED = booleanPreferencesKey("canvas_enabled")
+        val HIDE_EXPLICIT = booleanPreferencesKey("hide_explicit")
         val LISTENBRAINZ_TOKEN = stringPreferencesKey("listenbrainz_token")
         val LASTFM_SESSION = stringPreferencesKey("lastfm_session")
         val LASTFM_USER = stringPreferencesKey("lastfm_user")
@@ -103,6 +105,7 @@ class SettingsRepository(private val context: Context) {
             playbackPitch = (prefs[Keys.PLAYBACK_PITCH] ?: 1.0f).coerceIn(0.75f, 1.35f),
             skipSilence = prefs[Keys.SKIP_SILENCE] ?: false,
             canvasEnabled = prefs[Keys.CANVAS_ENABLED] ?: true,
+            hideExplicit = prefs[Keys.HIDE_EXPLICIT] ?: false,
             listenBrainzToken = prefs[Keys.LISTENBRAINZ_TOKEN].orEmpty(),
             lastFmSessionKey = prefs[Keys.LASTFM_SESSION].orEmpty(),
             lastFmUsername = prefs[Keys.LASTFM_USER].orEmpty(),
@@ -185,5 +188,9 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setCanvasEnabled(enabled: Boolean) {
         context.settingsDataStore.edit { it[Keys.CANVAS_ENABLED] = enabled }
+    }
+
+    suspend fun setHideExplicit(enabled: Boolean) {
+        context.settingsDataStore.edit { it[Keys.HIDE_EXPLICIT] = enabled }
     }
 }

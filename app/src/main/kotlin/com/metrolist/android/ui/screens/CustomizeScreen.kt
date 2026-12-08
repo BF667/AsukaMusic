@@ -90,6 +90,7 @@ fun CustomizeScreen(
     onSetCompactDensity: (Boolean) -> Unit,
     onSetSkipSilence: (Boolean) -> Unit,
     onSetCanvasEnabled: (Boolean) -> Unit,
+    onSetHideExplicit: (Boolean) -> Unit,
     onSetListenBrainzToken: (String) -> Unit,
     lastFmConfigured: Boolean,
     lastFmStatus: String?,
@@ -408,6 +409,13 @@ fun CustomizeScreen(
                     checked = preferences.canvasEnabled,
                     onCheckedChange = onSetCanvasEnabled,
                     testTag = "switch_canvas",
+                )
+                SettingSwitchRow(
+                    title = "Hide explicit songs",
+                    subtitle = "Remove songs marked explicit from search and album results",
+                    checked = preferences.hideExplicit,
+                    onCheckedChange = onSetHideExplicit,
+                    testTag = "switch_hide_explicit",
                 )
             }
         }

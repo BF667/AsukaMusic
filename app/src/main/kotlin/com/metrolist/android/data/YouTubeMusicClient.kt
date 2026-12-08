@@ -48,6 +48,8 @@ data class ResolvedStream(
     val isHls: Boolean = false,
     val clientName: String = "",
     val headers: Map<String, String> = emptyMap(),
+    /** Progressive stream carrying video + audio (used muted as an animated canvas). */
+    val isMuxed: Boolean = false,
 )
 
 private data class PlayerClientSpec(
@@ -242,6 +244,12 @@ class YouTubeMusicClient(
 
     private companion object { const val VIDEOS_FILTER_PARAMS = "EgWKAQIQAWoMEA4QChADEAQQCRAF" }
 
+    /** When true, songs flagged explicit are dropped from search and collection results. */
+    @Volatile
+    var hideExplicit: Boolean = false
+
+    private fun List<Song>.contentFiltered(): List<Song> = if (hideExplicit) filterNot { it.isExplicit } else this
+
     suspend fun search(query: String): Result<SearchResults> = suspendRunCatching {
         ensureSessionContext()
         val payload = buildJsonObject {
@@ -260,7 +268,7 @@ class YouTubeMusicClient(
             parseSearchResults(postInnerTube("search", videoPayload)).songs
                 .map { it.copy(isVideo = true) }
         }.getOrDefault(emptyList())
-        mixed.copy(songs = (mixed.songs + videos).distinctBy { it.id })
+        mixed.copy(songs = (mixed.songs + videos).distinctBy { it.id }.contentFiltered())
     }
 
     suspend fun fetchCollectionSongs(browseId: String): Result<Pair<String, List<Song>>> =
@@ -294,6 +302,10 @@ class YouTubeMusicClient(
         collectPlaylistPanelSongs(root, songs)
         songs.filterNot { it.id == videoId }.distinctBy { it.id }.take(20)
     }
+
+    /** A small progressive video stream for [videoId], or null. Used muted as an animated canvas. */
+    suspend fun resolveVideoCanvasStream(videoId: String): ResolvedStream? =
+        resolveStreamCandidates(videoId).getOrNull()?.firstOrNull { it.isMuxed && !it.isHls }
 
     suspend fun resolveStreamUrl(videoId: String): Result<String> =
         resolveStreamCandidates(videoId).map { it.first().url }
@@ -769,6 +781,7 @@ class YouTubeMusicClient(
                                 isHls = false,
                                 clientName = spec.name,
                                 headers = streamHeaders,
+                                isMuxed = true,
                             )
                         }
                     }
@@ -1118,6 +1131,7 @@ class YouTubeMusicClient(
             val album = filteredParts.getOrNull(1)
             val duration = parts.lastOrNull()?.let(::parseDurationSeconds)
             val isVideo = parts.firstOrNull()?.equals("Video", true) == true
+            val isExplicit = renderer.toString().contains("MUSIC_EXPLICIT_BADGE")
             return MusicItem.SongItem(
                 Song(
                     id = videoId,
@@ -1127,6 +1141,7 @@ class YouTubeMusicClient(
                     durationSeconds = duration,
                     thumbnailUrl = thumb,
                     isVideo = isVideo,
+                    isExplicit = isExplicit,
                 ),
             )
         }
@@ -1467,8 +1482,8 @@ class YouTubeMusicClient(
             thumbnailUrl = headerThumb,
             artistName = artistName,
             artistBrowseId = artistBrowseId,
-            songs = resolvedMainSongs,
-            sections = artSections,
+            songs = resolvedMainSongs.contentFiltered(),
+            sections = artSections.map { sec -> sec.copy(songs = sec.songs.contentFiltered()) },
         )
     }
 
